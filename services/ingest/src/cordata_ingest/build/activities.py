@@ -186,6 +186,7 @@ def proposal_document(
         "anni": rec["anni"],
         "fonti": rec["fonti"],
         "salita_libretti": rec.get("salita_libretti"),
+        "salita_andata": rec["calcolato"]["ascent_m"],
     }
     doc["activity"]["organizers"] = rec["sezioni"][:4]
     doc["activity"]["signup_note"] = ""

@@ -7,9 +7,11 @@ in quota e bollettino valanghe. Specifica completa in [`docs/SPEC.md`](docs/SPEC
 **Stato: Fase 5 (uscite di gruppo) completata e pubblicata il 20/11/2026; Fase 6 in pausa per
 il catalogo Dolomiti e Prealpi e il rifacimento della UI ([ADR 0015](docs/decisions/0015-catalogo-dolomiti-affidabilita-e-ui.md)).** Pilota della
 Fase 2 approvato il 16/11/2026. L'app serve a scegliere l'escursione del weekend in Alto
-Adige, Trentino e Bellunese ([ADR 0016](docs/decisions/0016-escursione-del-weekend.md)): 189
-escursioni con affidabilità da 80 su 100, titoli chiari, filtri per stagione (ciaspolate,
-foliage, fioriture, laghi) e quota ([rapporto](reports/weekend/README.md)). Demo: <https://alicepacc.github.io/Planning-Escursioni/>; servizio delle uscite:
+Adige, Trentino e Bellunese ([ADR 0016](docs/decisions/0016-escursione-del-weekend.md)): 247
+escursioni con affidabilità da 80 su 100, di cui 58 percorsi proposti dalle mete dei libretti
+([ADR 0017](docs/decisions/0017-scheda-percorso-e-libretti.md)); titoli chiari, filtri per
+stagione e quota, mappa e profilo insieme nella scheda, «dove sono» sulla traccia ([rapporti
+weekend](reports/weekend/README.md), [libretti](reports/libretti/README.md)). Demo: <https://alicepacc.github.io/Planning-Escursioni/>; servizio delle uscite:
 `https://cordata-uscite.cordata.workers.dev`.
 Rapporti: [`reports/phase5/README.md`](reports/phase5/README.md) ·
 [`reports/ingestion/README.md`](reports/ingestion/README.md) ·

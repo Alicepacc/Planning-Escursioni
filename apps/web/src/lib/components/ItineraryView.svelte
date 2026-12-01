@@ -316,9 +316,10 @@
 		if (!p) return '';
 		const years =
 			p.anni.length > 1 ? `dal ${p.anni[0]} al ${p.anni[p.anni.length - 1]}` : `nel ${p.anni[0]}`;
-		const climb = p.salita_libretti
-			? ` Il dislivello dei libretti è ${formatMeters(p.salita_libretti)}: quello del percorso è ${formatMeters(c.ascent_m)}.`
-			: '';
+		const climb =
+			p.salita_libretti && p.salita_andata
+				? ` In salita: ${formatMeters(p.salita_libretti)} secondo i libretti, ${formatMeters(p.salita_andata)} sul percorso.`
+				: '';
 		return `Le sezioni ci vanno spesso: ${p.voci} proposte ${years} in ${p.sezioni.length} ${p.sezioni.length === 1 ? 'sezione' : 'sezioni'}. Il percorso parte da ${doc.start.nome} e segue i sentieri della carta fino alla meta, andata e ritorno.${climb}`;
 	});
 
@@ -680,7 +681,7 @@
 			</div>
 		</aside>
 	{/if}
-	{#if hasLine && checks.length}
+	{#if hasLine && checks.length && !doc.proposed}
 		<section class="confronto">
 			<h2>
 				Traccia ricostruita: confronto con {isActivity ? 'la locandina' : 'i dati dichiarati'}

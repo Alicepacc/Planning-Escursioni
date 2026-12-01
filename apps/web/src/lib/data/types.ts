@@ -104,6 +104,8 @@ export interface ItineraryDoc {
 		anni: string[];
 		fonti: string[];
 		salita_libretti?: number | null;
+		/** salita del percorso calcolato, solo andata (come quella dei libretti) */
+		salita_andata?: number;
 	};
 	source_title?: string;
 	reliability?: number;
