@@ -35,6 +35,17 @@ def test_titoli_da_evento_si_ripuliscono():
     assert clear_title(doc("Cima Libera Rifugio Biasi AL Bicchiere"))[0] == (
         "Cima Libera Rifugio Biasi al Bicchiere"
     )
+    assert clear_title(doc("I BORGHI ABBANDONATI DI PALCODA E TAMAR"))[0] == (
+        "I Borghi Abbandonati di Palcoda e Tamar"
+    )
+    assert clear_title(doc("Lago di Erdemolo (2036 m) e Rifugio Sette Selle (1978 m"))[0] == (
+        "Lago di Erdemolo e Rifugio Sette Selle"
+    )
+    # la preposizione iniziale resta se non c'è un prefisso da evento
+    assert clear_title(doc("Alla Scoperta dell'Uomo di Mondeval"))[0] == (
+        "Alla Scoperta dell'Uomo di Mondeval"
+    )
+    assert clear_title(doc("\u200bBECCO di Filadonna\u200b"))[0] == "Becco di Filadonna"
 
 
 def test_titoli_vaghi_dal_percorso():
@@ -50,6 +61,9 @@ def test_titoli_vaghi_dal_percorso():
     # un nome isolato che è una tappa prende il nome intero della tappa
     assert clear_title(doc("Zervoi", ROUTE, "Casera Palughet"))[0] == "Monte Zervoi"
     assert clear_title(doc("Gita sociale – Zervoi", ROUTE, "Casera Palughet"))[0] == "Monte Zervoi"
+    # un nome noto resta, con la partenza
+    assert clear_title(doc("San Romedio", ROUTE, "Sanzeno"))[0] == "San Romedio da Sanzeno"
+    assert clear_title(doc("Paneveggio", ROUTE, "Ponte"))[0] == "Paneveggio"  # partenza generica
     # anello
     title, _ = clear_title(doc("Escursione estiva", ROUTE, "Casera Palughet", "anello"))
     assert title == "Monte Zervoi da Casera Palughet, ad anello"

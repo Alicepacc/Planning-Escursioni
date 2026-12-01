@@ -21,12 +21,12 @@ from typing import Any
 STAGE_MAX_OFFSET_M = 250
 START_MAX_DIST_M = 400
 
-# luoghi buoni per dare il nome alla partenza (non fermate, paline, appartamenti…)
+# luoghi buoni per dare il nome alla partenza (non fermate, paline, appartamenti, né i
+# parcheggi, che hanno spesso nomi commerciali come «Park Free»); alberghi e ristori solo se
+# non c'è altro vicino
 START_KINDS = (
-    "parcheggio",
     "localita",
     "rifugio",
-    "albergo",
     "frazione",
     "paese",
     "passo",
@@ -35,11 +35,11 @@ START_KINDS = (
     "casera",
     "lago",
     "chiesa",
-    "ristoro",
     "maso",
     "amenity:shelter",
     "tourism:alpine_hut",
 )
+START_KINDS_LAST = ("albergo", "ristoro")
 GENERIC_START = {
     "pian",
     "piano",
@@ -53,6 +53,11 @@ GENERIC_START = {
     "malga",
     "località",
     "localita",
+    "ponte",
+    "piazza",
+    "bivio",
+    "incrocio",
+    "centro",
 }
 
 MONTHS = (
@@ -63,7 +68,8 @@ DATE_TITLE = re.compile(
     rf"(?i)^\s*(?:(?:{WEEKDAYS})\s+)?(?:\d{{1,2}}\s+)?(?:{MONTHS})(?:\s+\d{{4}})?\s*$"
 )
 DATE_TAIL = re.compile(r"\s*[-–(]?\s*\d{1,2}[./]\d{1,2}[./]\d{2,4}\)?\s*$")
-ELE_TAIL = re.compile(r"\s*\(\s*(?:m\.?\s*)?\d[\d.]*\s*m?\s*\)\s*$")
+# quote tra parentesi ovunque nel titolo, anche senza la parentesi di chiusura
+ELE_PAREN = re.compile(r"\s*\(\s*(?:m\.?\s*)?\d[\d.]*\s*m\.?\s*(?:\)|$)", re.IGNORECASE)
 # parole di servizio: il titolo è una riga del modulo, non il nome di una gita
 SERVICE = re.compile(r"(?i)posti disponibili|organizza\s*:|iscrizion|quota di partecipazione")
 EVENT_PREFIX = re.compile(
@@ -126,19 +132,24 @@ def stages_off_route(stages: list[dict[str, Any]]) -> bool:
 
 
 def start_place(conn: Any, lon: float, lat: float) -> str | None:
-    """Il luogo con nome più vicino all'inizio della traccia (entro 400 m)."""
-    row = conn.execute(
-        """
-        select coalesce(name_it, name)
-          from gazetteer
-         where kind = any(%s)
-           and ST_DWithin(geom::geography, ST_SetSRID(ST_Point(%s, %s), 4326)::geography, %s)
-         order by geom <-> ST_SetSRID(ST_Point(%s, %s), 4326)
-         limit 1
-        """,
-        (list(START_KINDS), lon, lat, START_MAX_DIST_M, lon, lat),
-    ).fetchone()
-    return row[0] if row else None
+    """Il luogo con nome più vicino all'inizio della traccia (entro 400 m; alberghi e ristori
+    entro 250 m e solo se non c'è altro), escluse le parole generiche («Ponte», «Chiesa»)."""
+    for kinds, meters in ((START_KINDS, START_MAX_DIST_M), (START_KINDS_LAST, 250)):
+        rows = conn.execute(
+            """
+            select coalesce(name_it, name)
+              from gazetteer
+             where kind = any(%s)
+               and ST_DWithin(geom::geography, ST_SetSRID(ST_Point(%s, %s), 4326)::geography, %s)
+             order by geom <-> ST_SetSRID(ST_Point(%s, %s), 4326)
+             limit 5
+            """,
+            (list(kinds), lon, lat, meters, lon, lat),
+        ).fetchall()
+        for (name,) in rows:
+            if name and not is_generic_start(name):
+                return name
+    return None
 
 
 def is_generic_start(name: str | None) -> bool:
@@ -148,15 +159,23 @@ def is_generic_start(name: str | None) -> bool:
     return len(name.strip()) < 4 or all(w in GENERIC_START or w in SMALL for w in words)
 
 
+def _case(word: str, first: bool) -> str:
+    """«AL» → «al», «BORGHI» → «Borghi»; sigle corte e numeri romani restano."""
+    if not word.isupper():
+        return word
+    if not first and word.lower() in SMALL:
+        return word.lower()
+    if len(word) > 3 and not re.fullmatch(r"[IVXLC]+", word):
+        return word.capitalize()
+    return word
+
+
 def _tidy(title: str) -> str:
-    t = DATE_TAIL.sub("", title.strip())
-    t = ELE_TAIL.sub("", t).strip(" –-:,")
-    # «Cima Libera Rifugio Biasi AL Bicchiere» → «… al Bicchiere»
-    words = t.split()
-    words = [
-        w.lower() if i and w.lower() in SMALL and w.isupper() else w for i, w in enumerate(words)
-    ]
-    return " ".join(words)
+    t = re.sub(r"[\u200b\u200c\u200d\u2060\ufeff]", "", title).strip()
+    t = DATE_TAIL.sub("", t)
+    t = ELE_PAREN.sub("", t).strip(" –-:,")
+    t = " ".join(_case(w, i == 0) for i, w in enumerate(t.split()))
+    return t[:1].upper() + t[1:]
 
 
 def _drop_event(title: str) -> str:
@@ -166,19 +185,23 @@ def _drop_event(title: str) -> str:
     m = re.match(r"(?i)^escursione\s+ad\s+anello\s+", t)
     if m:
         return "Anello " + t[m.end() :]
-    t = EVENT_PREFIX.sub("", t, count=1)
-    t = re.sub(r"(?i)^(?:al|alla|allo|ai|alle|a|in)\s+", "", t)
+    stripped = EVENT_PREFIX.sub("", t, count=1)
+    if stripped != t:
+        # «Escursione al Bivacco Bedin»: la preposizione va via solo dopo «Escursione»
+        stripped = re.sub(r"(?i)^(?:al|alla|allo|ai|alle|a|in)\s+", "", stripped)
+    t = stripped
     return t[:1].upper() + t[1:] if t else t
 
 
-def is_vague(title: str, stage_names: list[str]) -> bool:
+def is_event(title: str) -> bool:
+    """Data, nome di un evento o riga di servizio: non dice dove si va."""
     t = title.strip()
-    if not t or DATE_TITLE.match(t) or SERVICE.search(t) or EVENT_WORDS.match(t):
-        return True
-    if KIND_WORD.search(t):
-        return False
-    # un nome isolato («Paneveggio», «Colesei», «Merano 2000») non dice che escursione è
-    return len(re.findall(r"[A-Za-zÀ-ÿ]{3,}", t)) <= 2
+    return not t or bool(DATE_TITLE.match(t) or SERVICE.search(t) or EVENT_WORDS.match(t))
+
+
+def is_bare_name(title: str) -> bool:
+    """Un nome isolato («Paneveggio», «San Romedio»): dice dove, ma non che escursione è."""
+    return not KIND_WORD.search(title) and len(re.findall(r"[A-Za-zÀ-ÿ]{3,}", title)) <= 2
 
 
 def route_title(doc: dict[str, Any]) -> str | None:
@@ -195,14 +218,23 @@ def route_title(doc: dict[str, Any]) -> str | None:
 
 
 def clear_title(doc: dict[str, Any]) -> tuple[str, bool]:
-    """Titolo chiaro per la scheda e se è diverso da quello della locandina."""
+    """Titolo chiaro per la scheda e se è diverso da quello della locandina.
+
+    - data, evento o riga di servizio → «Meta da Partenza» dalle tappe;
+    - nome isolato → il nome intero della tappa che lo contiene («Zervoi» → «Monte Zervoi»),
+      o il nome con la partenza («San Romedio da Sanzeno»): il nome noto resta;
+    - gli altri restano, ripuliti (prefissi da evento, quote tra parentesi, maiuscole).
+    """
     original = doc["title"]
     t = _drop_event(_tidy(original))
     stage_names = [s["name"] for s in doc.get("stages") or []]
-    if is_vague(t, stage_names):
-        # un nome isolato che è anche una tappa: il nome intero della tappa («Monte Ortigara»)
-        full = next((n for n in stage_names if t and t.lower() in n.lower() and n != t), None)
-        better = full if full and KIND_WORD.search(full) else route_title(doc)
-        if better:
-            t = better
+    start = (doc.get("start") or {}).get("nome") or ""
+    if is_event(t):
+        t = route_title(doc) or t
+    elif is_bare_name(t):
+        full = next((n for n in stage_names if t.lower() in n.lower() and n != t), None)
+        if full and KIND_WORD.search(full):
+            t = full
+        elif start and not is_generic_start(start) and start.lower() not in t.lower():
+            t = f"{t} da {start}"
     return t, t != original
