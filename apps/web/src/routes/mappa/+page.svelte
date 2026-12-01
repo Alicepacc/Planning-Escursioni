@@ -242,6 +242,18 @@
 		visible = PAGE;
 	}
 
+	// anteprima (ADR 0017): toccando un segnaposto compare la schedina senza lasciare la mappa
+	let preview = $state<string | null>(null);
+	const previewItem = $derived(preview ? (items.find((i) => i.id === preview) ?? null) : null);
+	function previewPoint(id: string) {
+		selected = id;
+		preview = id;
+		sheet = 'basso';
+	}
+	$effect(() => {
+		if (sheet !== 'basso') preview = null;
+	});
+
 	async function selectItem(id: string, scroll = true) {
 		selected = id;
 		if (scroll && sheet === 'basso') sheet = 'medio';
@@ -333,7 +345,7 @@
 			{points}
 			{selected}
 			{focus}
-			onPointClick={(id) => selectItem(id)}
+			onPointClick={(id) => previewPoint(id)}
 			onMoveEnd={(b, byUser) => {
 				mapBBox = b;
 				if (byUser) movedByUser = true;
@@ -342,6 +354,22 @@
 		/>
 		{#if movedByUser}
 			<button type="button" class="qui" onclick={searchHere}>Cerca in quest'area</button>
+		{/if}
+		{#if previewItem}
+			<div class="anteprima" role="dialog" aria-label="Anteprima dell'escursione">
+				<HikeRow
+					item={previewItem}
+					href={hrefFor(previewItem)}
+					selected
+					distanceKm={origin && previewItem.s ? haversineKm(previewItem.s, origin) : null}
+				/>
+				<button
+					type="button"
+					class="chiudi-anteprima"
+					aria-label="Chiudi l'anteprima"
+					onclick={() => (preview = null)}><Icon name="chiudi" size={18} /></button
+				>
+			</div>
 		{/if}
 		{#if trailWays}
 			<div class="info-sentiero">
@@ -773,6 +801,40 @@
 		}
 		.mappa {
 			left: 420px;
+		}
+	}
+	/* anteprima sopra il foglio abbassato, in basso sulla mappa */
+	.anteprima {
+		position: absolute;
+		left: 0.75rem;
+		right: 0.75rem;
+		bottom: calc(7.5rem + 0.6rem);
+		z-index: 6;
+		padding: 0.2rem 2.4rem 0.2rem 0.2rem;
+		border-radius: var(--r-lg);
+		background: var(--surface);
+		box-shadow: 0 8px 28px rgb(0 0 0 / 22%);
+	}
+	.chiudi-anteprima {
+		position: absolute;
+		top: 0.4rem;
+		right: 0.4rem;
+		display: grid;
+		place-items: center;
+		width: 36px;
+		height: 36px;
+		border: 0;
+		border-radius: 50%;
+		background: var(--chip);
+		color: var(--text);
+		cursor: pointer;
+	}
+	@media (min-width: 900px) {
+		.anteprima {
+			left: calc(420px + 1rem);
+			right: auto;
+			width: 380px;
+			bottom: 1.5rem;
 		}
 	}
 </style>

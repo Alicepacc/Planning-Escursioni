@@ -1,12 +1,28 @@
 <script lang="ts">
-	// Profilo: aspetto dell'app, fonti e licenze. Le uscite e l'account sono in «Uscite».
+	// Profilo: le mie escursioni (salvate e fatte, nel telefono), aspetto dell'app, fonti e
+	// licenze. Le uscite e l'account sono in «Uscite».
 	import { onMount } from 'svelte';
+	import { list, type MineEntry } from '#lib/data/mine.ts';
 	import { resolve } from '$app/paths';
 	import { t } from '#lib/i18n/index.ts';
 	import { getTheme, setTheme, type ThemePref } from '#lib/ui/theme.ts';
 
 	let theme = $state<ThemePref>('auto');
-	onMount(() => (theme = getTheme()));
+	let salvate = $state<MineEntry[]>([]);
+	let fatte = $state<MineEntry[]>([]);
+	onMount(() => {
+		theme = getTheme();
+		salvate = list('salvati');
+		fatte = list('fatte');
+	});
+	const day = (iso?: string) =>
+		iso
+			? new Date(iso + 'T12:00:00').toLocaleDateString('it-IT', {
+					day: 'numeric',
+					month: 'short',
+					year: 'numeric'
+				})
+			: '';
 
 	const OPTIONS: { value: ThemePref; label: string; hint: string }[] = [
 		{ value: 'auto', label: 'Automatico', hint: 'come il telefono' },
@@ -19,6 +35,33 @@
 
 <div class="pagina">
 	<h1>{t('nav.profile')}</h1>
+
+	<section aria-labelledby="mie">
+		<h2 id="mie">Le mie escursioni</h2>
+		<p class="nota">Restano in questo telefono: nessun account.</p>
+		<h3>Salvate</h3>
+		{#if salvate.length}
+			<ul class="mie">
+				<!-- eslint-disable svelte/no-navigation-without-resolve -- indirizzi salvati dalla pagina stessa -->
+				{#each salvate as e (e.key)}<li><a href={e.href}>{e.title}</a></li>{/each}
+				<!-- eslint-enable svelte/no-navigation-without-resolve -->
+			</ul>
+		{:else}
+			<p class="vuoto">Nessuna: tocca il segnalibro in una scheda per salvarla.</p>
+		{/if}
+		<h3>Fatte</h3>
+		{#if fatte.length}
+			<ul class="mie">
+				<!-- eslint-disable svelte/no-navigation-without-resolve -- indirizzi salvati dalla pagina stessa -->
+				{#each fatte as e (e.key)}<li>
+						<a href={e.href}>{e.title}</a>{#if e.when}<span>{day(e.when)}</span>{/if}
+					</li>{/each}
+				<!-- eslint-enable svelte/no-navigation-without-resolve -->
+			</ul>
+		{:else}
+			<p class="vuoto">Nessuna: tocca la spunta in una scheda quando l'hai fatta.</p>
+		{/if}
+	</section>
 
 	<section aria-labelledby="aspetto">
 		<h2 id="aspetto">Aspetto</h2>
@@ -102,5 +145,52 @@
 	label:has(input:focus-visible) {
 		outline: 3px solid var(--rust);
 		outline-offset: 2px;
+	}
+	h3 {
+		font: 600 0.95rem var(--font-body);
+		margin: 1rem 0 0.4rem;
+	}
+	.nota {
+		color: var(--muted);
+		font-size: 0.88rem;
+		margin: 0;
+	}
+	.mie {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		border: 1px solid var(--border);
+		border-radius: var(--r-md);
+		background: var(--surface);
+	}
+	.mie li {
+		display: flex;
+		justify-content: space-between;
+		gap: 0.75rem;
+		align-items: center;
+		min-height: 48px;
+		padding: 0 0.9rem;
+		border-bottom: 1px solid var(--border);
+	}
+	.mie li:last-child {
+		border-bottom: 0;
+	}
+	.mie a {
+		color: var(--text);
+		font-weight: 500;
+		text-decoration: none;
+	}
+	.mie span {
+		flex: none;
+		color: var(--muted);
+		font-size: 0.82rem;
+	}
+	.vuoto {
+		margin: 0;
+		padding: 0.8rem;
+		border: 1px dashed var(--border);
+		border-radius: var(--r-md);
+		color: var(--muted);
+		font-size: 0.88rem;
 	}
 </style>

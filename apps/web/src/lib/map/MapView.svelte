@@ -31,6 +31,8 @@
 		/** traccia tratteggiata: ricostruzione non ancora verificata */
 		lineDashed?: boolean;
 		cursor?: [number, number] | null;
+		/** posizione dell'utente (vista percorso, ADR 0017) */
+		me?: [number, number] | null;
 		stages?: StageMarker[];
 		label?: string;
 		onTrailClick?: (ways: TrailWayProps[], lngLat: [number, number]) => void;
@@ -56,6 +58,7 @@
 		lineColor = '#c0392b',
 		lineDashed = false,
 		cursor = null,
+		me = null,
 		stages = [],
 		label = 'Mappa dei sentieri',
 		onTrailClick,
@@ -74,6 +77,7 @@
 	let ready = $state(false);
 	let failed = $state<string | null>(null);
 	let cursorMarker: MlMarker | undefined;
+	let meMarker: MlMarker | undefined;
 	let stageMarkers: MlMarker[] = [];
 	let resizeObserver: ResizeObserver | undefined;
 	let lib: typeof import('maplibre-gl') | undefined;
@@ -147,6 +151,8 @@
 				attributionControl: false,
 				maxPitch: 60
 			});
+			// per le prove end-to-end: proiezione dei punti sullo schermo
+			(container as HTMLDivElement & { __mappa?: MlMap }).__mappa = map;
 			map.addControl(new lib.NavigationControl({ visualizePitch: true }), 'top-right');
 			map.addControl(
 				new lib.GeolocateControl({
@@ -294,6 +300,24 @@
 		}
 	});
 
+	// posizione dell'utente: punto blu con alone
+	$effect(() => {
+		if (!ready || !map || !lib) return;
+		if (!me) {
+			meMarker?.remove();
+			meMarker = undefined;
+			return;
+		}
+		if (!meMarker) {
+			const el = document.createElement('div');
+			el.className = 'io';
+			el.setAttribute('aria-label', 'La tua posizione');
+			meMarker = new lib.Marker({ element: el }).setLngLat(me).addTo(map);
+		} else {
+			meMarker.setLngLat(me);
+		}
+	});
+
 	// punti chiave numerati
 	$effect(() => {
 		if (!ready || !map || !lib) return;
@@ -341,6 +365,14 @@
 		background: #ffffff;
 		border: 4px solid #1f2933;
 		box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+	}
+	.map :global(.io) {
+		width: 18px;
+		height: 18px;
+		border-radius: 50%;
+		background: #1a73e8;
+		border: 3px solid #ffffff;
+		box-shadow: 0 0 0 8px rgb(26 115 232 / 25%);
 	}
 	.map :global(.tappa) {
 		min-width: 22px;

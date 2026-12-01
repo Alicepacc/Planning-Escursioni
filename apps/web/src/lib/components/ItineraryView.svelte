@@ -18,6 +18,8 @@
 	import { download, fileName, toGpx, toKml, type TrackPoint } from '../export/gpx';
 	import type { ItineraryDoc, TrailWayProps } from '../data/types';
 	import TrailInfo from './TrailInfo.svelte';
+	import { has, toggle } from '../data/mine';
+	import { locate, remaining, OFF_TRACK_M } from '../hiking/position';
 
 	interface Props {
 		doc: ItineraryDoc;
@@ -147,31 +149,99 @@
 	// sentiero toccato sulla mappa (catasto come livello della mappa, ADR 0012)
 	let trailWays = $state<TrailWayProps[] | null>(null);
 
-	// azioni
+	// azioni: salvate e fatte restano nel telefono (ADR 0017)
 	let saved = $state(false);
+	let done = $state(false);
 	let shareNote = $state('');
-	const KEY = 'cordata:salvati';
 	const savedKey = $derived(`${doc.kind}:${doc.id}`);
 
-	function readSaved(): { key: string; title: string; href: string }[] {
-		try {
-			return JSON.parse(localStorage.getItem(KEY) ?? '[]');
-		} catch {
-			return [];
-		}
+	onMount(() => {
+		saved = has('salvati', savedKey);
+		done = has('fatte', savedKey);
+	});
+	function flash(text: string) {
+		shareNote = text;
+		setTimeout(() => (shareNote = ''), 2500);
+	}
+	function mark(name: 'salvati' | 'fatte') {
+		const next = toggle(name, { key: savedKey, title: doc.title, href: location.pathname });
+		if (next == null) return flash('Impossibile salvare in questo browser.');
+		if (name === 'salvati') saved = next;
+		else done = next;
+		flash(
+			name === 'salvati'
+				? next
+					? 'Salvata: la trovi nel profilo.'
+					: 'Tolta dalle salvate.'
+				: next
+					? 'Segnata come fatta.'
+					: 'Tolta dalle fatte.'
+		);
+	}
+
+	// vista percorso a tutto schermo (ADR 0017): si apre col tasto o con #percorso nell'indirizzo,
+	// e si chiude col tasto indietro del telefono
+	let full = $state(false);
+	function openFull() {
+		history.pushState({ percorso: true }, '', '#percorso');
+		full = true;
+	}
+	function closeFull() {
+		if (location.hash === '#percorso') history.back();
+		full = false;
+		stopWatch();
 	}
 	onMount(() => {
-		saved = readSaved().some((s) => s.key === savedKey);
+		const sync = () => {
+			full = location.hash === '#percorso';
+			if (!full) stopWatch();
+		};
+		sync();
+		addEventListener('popstate', sync);
+		return () => {
+			removeEventListener('popstate', sync);
+			stopWatch();
+		};
 	});
-	function toggleSave() {
-		try {
-			const list = readSaved().filter((s) => s.key !== savedKey);
-			if (!saved) list.unshift({ key: savedKey, title: doc.title, href: location.pathname });
-			localStorage.setItem(KEY, JSON.stringify(list.slice(0, 100)));
-			saved = !saved;
-		} catch {
-			shareNote = 'Impossibile salvare in questo browser.';
+
+	// dove sono: la posizione si aggancia alla traccia; resta nel telefono
+	let watchId = $state<number | null>(null);
+	let me = $state<[number, number] | null>(null);
+	let hereIndex = $state<number | null>(null);
+	let offsetM = $state<number | null>(null);
+	let geoNote = $state('');
+	const left = $derived(hereIndex != null ? remaining(doc.profile.points, hereIndex) : null);
+	function startWatch() {
+		if (!navigator.geolocation) {
+			geoNote = 'Questo dispositivo non dà la posizione.';
+			return;
 		}
+		geoNote = 'Cerco la posizione…';
+		watchId = navigator.geolocation.watchPosition(
+			(pos) => {
+				const { longitude, latitude } = pos.coords;
+				me = [longitude, latitude];
+				const hit = locate(doc.profile.points, longitude, latitude);
+				offsetM = hit?.offsetM ?? null;
+				hereIndex = hit && hit.offsetM <= OFF_TRACK_M ? hit.index : null;
+				geoNote = '';
+			},
+			(err) => {
+				geoNote =
+					err.code === err.PERMISSION_DENIED
+						? 'Posizione non concessa: si attiva dalle impostazioni del browser.'
+						: 'Posizione non disponibile adesso.';
+				stopWatch();
+			},
+			{ enableHighAccuracy: true, maximumAge: 10000 }
+		);
+	}
+	function stopWatch() {
+		if (watchId != null) navigator.geolocation?.clearWatch(watchId);
+		watchId = null;
+		me = null;
+		hereIndex = null;
+		offsetM = null;
 	}
 	// planner: la traccia campionata ogni 800 m, agganciata ai sentieri, con la difficoltà della
 	// scheda (EE ammessa se la gita è EE)
@@ -290,19 +360,108 @@
 		<button type="button" class="tondo" aria-label="Condividi" onclick={share}>
 			<Icon name="condividi" size={21} />
 		</button>
+		{#if hasLine}
+			<button type="button" class="tondo" aria-label="Percorso a tutto schermo" onclick={openFull}>
+				<Icon name="espandi" size={20} />
+			</button>
+		{/if}
 		<button
 			type="button"
 			class="tondo"
-			aria-label={saved ? 'Togli dai salvati' : 'Salva'}
+			aria-label={saved ? 'Togli dalle salvate' : 'Salva'}
 			aria-pressed={saved}
-			onclick={toggleSave}
+			onclick={() => mark('salvati')}
 		>
 			<Icon name="salva" size={21} />
+		</button>
+		<button
+			type="button"
+			class="tondo"
+			aria-label={done ? 'Togli dalle fatte' : 'Segna come fatta'}
+			aria-pressed={done}
+			onclick={() => mark('fatte')}
+		>
+			<Icon name="fatta" size={21} />
 		</button>
 	</div>
 </div>
 
+{#if full && hasLine}
+	<div class="vista" role="dialog" aria-modal="true" aria-label="Percorso a tutto schermo">
+		<div class="vista-mappa">
+			<MapView
+				padding={{ top: 80, bottom: 40, left: 30, right: 60 }}
+				bbox={doc.bbox}
+				line={doc.line}
+				lineColor="#174ea6"
+				lineDashed={!verified}
+				{cursor}
+				{me}
+				stages={visibleMarkers}
+				label="Mappa del percorso a tutto schermo"
+				legend={['percorso']}
+			/>
+			<div class="vista-testa">
+				<button type="button" class="tondo" aria-label="Chiudi" onclick={closeFull}>
+					<Icon name="chiudi" size={22} stroke={2.4} />
+				</button>
+				<b>{doc.title}</b>
+			</div>
+		</div>
+		<div class="vista-pannello">
+			<ElevationProfile
+				height={132}
+				points={doc.profile.points}
+				stages={stageMarkers.map((s) => ({ n: s.n, name: s.name, dist_km: s.dist_km }))}
+				here={hereIndex}
+				bind:index
+			/>
+			<div class="dove">
+				<button
+					type="button"
+					class:attivo={watchId != null}
+					aria-pressed={watchId != null}
+					onclick={() => (watchId != null ? stopWatch() : startWatch())}
+				>
+					<Icon name="posizione" size={18} />
+					{watchId != null ? 'Smetti di seguirmi' : 'Dove sono'}
+				</button>
+				<p role="status">
+					{#if geoNote}
+						{geoNote}
+					{:else if left && hereIndex != null}
+						Sei al km {formatKm(doc.profile.points[hereIndex][0] / 1000).replace(' km', '')} a
+						{formatMeters(doc.profile.points[hereIndex][1])}: {left.target === 'meta'
+							? 'alla cima'
+							: "all'arrivo"} mancano <b>{formatKm(left.km)}</b>{left.upM
+							? ` e ${formatMeters(left.upM)} di salita`
+							: ''} (circa {formatDuration(left.minutes)}).
+					{:else if offsetM != null}
+						Sei a {formatKm(offsetM / 1000)} dalla traccia.
+					{:else}
+						La posizione resta nel telefono: serve solo a vederti sulla traccia.
+					{/if}
+				</p>
+			</div>
+		</div>
+	</div>
+{/if}
+
 <article class="pagina scheda">
+	{#if hasLine}
+		<div class="striscia">
+			<ElevationProfile
+				compact
+				height={96}
+				points={doc.profile.points}
+				stages={stageMarkers.map((s) => ({ n: s.n, name: s.name, dist_km: s.dist_km }))}
+				bind:index
+			/>
+			<button type="button" class="espandi" onclick={openFull}>
+				<Icon name="espandi" size={16} /> Mappa e profilo a tutto schermo
+			</button>
+		</div>
+	{/if}
 	<p class="tipo">
 		{[TYPE_LABEL[doc.type] ?? doc.type, doc.group].filter(Boolean).join(' · ') || 'Escursione'}
 	</p>
@@ -311,16 +470,24 @@
 		<DiffPill code={doc.difficulty.cai ?? doc.difficulty.raw} label />
 		<Trust ok={hasLine && verified} noTrack={!hasLine} score={doc.reliability ?? null} long />
 	</div>
+	<MetricsHeader
+		{minutes}
+		minutesNote={d.duration
+			? 'dichiarato dalla sezione'
+			: verified
+				? 'calcolato, senza soste'
+				: 'non dichiarato'}
+		difficulty={doc.difficulty.cai ?? doc.difficulty.raw}
+		{km}
+		{up}
+		{down}
+		source={verified
+			? `${isActivity ? 'Valori della locandina' : 'Valori dichiarati'}${
+					computedFields.length ? `; calcolati sulla traccia: ${computedFields.join(', ')}` : ''
+				}. Tempo netto sulla traccia (modello CAI): ${formatDuration(c.cai_forward_min)}; con soste (+20%) ${formatDuration(c.cai_forward_min * 1.2)}.`
+			: `Valori della locandina${computedFields.length ? `; non dichiarati: ${computedFields.join(', ')}` : ''}. Nessun valore calcolato: ${hasLine ? 'la traccia non è ancora verificata' : 'manca la traccia'}.`}
+	/>
 	{#if doc.summary}<p class="sintesi">{doc.summary}</p>{/if}
-	{#if hasLine && verified}
-		<aside class="fiducia">
-			<span class="scudo"><Icon name="affidabile" size={24} stroke={2.2} /></span>
-			<div>
-				<b>Perché ci fidiamo di questa traccia</b>
-				<p>{trustText}</p>
-			</div>
-		</aside>
-	{/if}
 
 	{#if !hasLine}
 		<details class="avviso" open>
@@ -348,108 +515,6 @@
 				</ul>
 			{/if}
 		</details>
-	{/if}
-
-	<MetricsHeader
-		{minutes}
-		minutesNote={d.duration
-			? 'dichiarato dalla sezione'
-			: verified
-				? 'calcolato, senza soste'
-				: 'non dichiarato'}
-		difficulty={doc.difficulty.cai ?? doc.difficulty.raw}
-		{km}
-		{up}
-		{down}
-		source={verified
-			? `${isActivity ? 'Valori della locandina' : 'Valori dichiarati'}${
-					computedFields.length ? `; calcolati sulla traccia: ${computedFields.join(', ')}` : ''
-				}. Tempo netto sulla traccia (modello CAI): ${formatDuration(c.cai_forward_min)}; con soste (+20%) ${formatDuration(c.cai_forward_min * 1.2)}.`
-			: `Valori della locandina${computedFields.length ? `; non dichiarati: ${computedFields.join(', ')}` : ''}. Nessun valore calcolato: ${hasLine ? 'la traccia non è ancora verificata' : 'manca la traccia'}.`}
-	/>
-
-	<section class="attivita">
-		<h2>
-			{isActivity && doc.activity.future ? 'Gita in programma' : 'Da dove viene'}
-		</h2>
-		<p>
-			Proposta da {doc.activity.organizers.join(', ')} per il
-			<strong>{formatDate(doc.activity.date)}</strong>{doc.source_title
-				? `, con il titolo «${doc.source_title}»`
-				: ''}.
-		</p>
-		<p>
-			Partenza: {[
-				`${doc.start.nome || '–'}${doc.start.quota_m ? ` (${formatMeters(doc.start.quota_m)})` : ''}`,
-				doc.start.comune,
-				doc.start.ora ? `ritrovo ore ${doc.start.ora}` : ''
-			]
-				.filter(Boolean)
-				.join(', ')}{doc.activity.transport ? ` · ${doc.activity.transport}` : ''}
-		</p>
-		<p class="nota">{doc.activity.signup_note}</p>
-		<p class="link">
-			{#if doc.activity.source_url}
-				<a href={doc.activity.source_url} rel="external noopener" target="_blank"
-					>{!/\.pdf(?:$|[?#])/i.test(doc.activity.source_url)
-						? 'Pagina originale della sezione'
-						: doc.activity.source_page
-							? `Locandina originale (pagina ${doc.activity.source_page})`
-							: 'Locandina originale'}</a
-				>
-				{#if doc.activity.future}
-					· <a href={doc.activity.source_url} rel="external noopener" target="_blank"
-						>Iscriviti sul sito della sezione</a
-					>
-				{/if}
-			{:else}
-				<span class="nota"
-					>Locandina non pubblica: questa è la fixture di prova fornita dall'utente.</span
-				>
-			{/if}
-		</p>
-	</section>
-
-	{#if doc.proposals?.length || doc.related?.length || (doc.canonical && doc.canonical !== doc.id)}
-		<section>
-			<h2>Stesso itinerario e varianti</h2>
-			{#if doc.canonical && doc.canonical !== doc.id}
-				<p>
-					Questa gita ripete un itinerario già in archivio:
-					<a href={resolve('/attivita/[id]', { id: doc.canonical })}>scheda dell'itinerario</a>.
-				</p>
-			{/if}
-			{#if doc.proposals?.length}
-				<ul>
-					{#each doc.proposals as p (p.id)}
-						<li>
-							<a href={resolve('/attivita/[id]', { id: p.id })}>Proposta da {p.section}</a>, {formatDate(
-								p.date
-							)}
-						</li>
-					{/each}
-				</ul>
-			{/if}
-			{#if doc.related?.length}
-				<p class="nota">Varianti: percorsi che ne ripercorrono buona parte.</p>
-				<ul>
-					{#each doc.related as r (r.id)}
-						<li><a href={resolve('/attivita/[id]', { id: r.id })}>{r.title}</a></li>
-					{/each}
-				</ul>
-			{/if}
-		</section>
-	{/if}
-
-	{#if hasLine}
-		<section>
-			<h2>Profilo altimetrico</h2>
-			<ElevationProfile
-				points={doc.profile.points}
-				stages={stageMarkers.map((s) => ({ n: s.n, name: s.name, dist_km: s.dist_km }))}
-				bind:index
-			/>
-		</section>
 	{/if}
 
 	{#if doc.stages.length}
@@ -555,6 +620,45 @@
 		</section>
 	{/if}
 
+	{#if doc.proposals?.length || doc.related?.length || (doc.canonical && doc.canonical !== doc.id)}
+		<section>
+			<h2>Stesso itinerario e varianti</h2>
+			{#if doc.canonical && doc.canonical !== doc.id}
+				<p>
+					Questa gita ripete un itinerario già in archivio:
+					<a href={resolve('/attivita/[id]', { id: doc.canonical })}>scheda dell'itinerario</a>.
+				</p>
+			{/if}
+			{#if doc.proposals?.length}
+				<ul>
+					{#each doc.proposals as p (p.id)}
+						<li>
+							<a href={resolve('/attivita/[id]', { id: p.id })}>Proposta da {p.section}</a>, {formatDate(
+								p.date
+							)}
+						</li>
+					{/each}
+				</ul>
+			{/if}
+			{#if doc.related?.length}
+				<p class="nota">Varianti: percorsi che ne ripercorrono buona parte.</p>
+				<ul>
+					{#each doc.related as r (r.id)}
+						<li><a href={resolve('/attivita/[id]', { id: r.id })}>{r.title}</a></li>
+					{/each}
+				</ul>
+			{/if}
+		</section>
+	{/if}
+	{#if hasLine && verified}
+		<aside class="fiducia">
+			<span class="scudo"><Icon name="affidabile" size={24} stroke={2.2} /></span>
+			<div>
+				<b>Perché ci fidiamo di questa traccia</b>
+				<p>{trustText}</p>
+			</div>
+		</aside>
+	{/if}
 	{#if hasLine && checks.length}
 		<section class="confronto">
 			<h2>
@@ -584,6 +688,47 @@
 		</section>
 	{/if}
 
+	<section class="attivita">
+		<h2>
+			{isActivity && doc.activity.future ? 'Gita in programma' : 'Da dove viene'}
+		</h2>
+		<p>
+			Proposta da {doc.activity.organizers.join(', ')} per il
+			<strong>{formatDate(doc.activity.date)}</strong>{doc.source_title
+				? `, con il titolo «${doc.source_title}»`
+				: ''}.
+		</p>
+		<p>
+			Partenza: {[
+				`${doc.start.nome || '–'}${doc.start.quota_m ? ` (${formatMeters(doc.start.quota_m)})` : ''}`,
+				doc.start.comune,
+				doc.start.ora ? `ritrovo ore ${doc.start.ora}` : ''
+			]
+				.filter(Boolean)
+				.join(', ')}{doc.activity.transport ? ` · ${doc.activity.transport}` : ''}
+		</p>
+		<p class="nota">{doc.activity.signup_note}</p>
+		<p class="link">
+			{#if doc.activity.source_url}
+				<a href={doc.activity.source_url} rel="external noopener" target="_blank"
+					>{!/\.pdf(?:$|[?#])/i.test(doc.activity.source_url)
+						? 'Pagina originale della sezione'
+						: doc.activity.source_page
+							? `Locandina originale (pagina ${doc.activity.source_page})`
+							: 'Locandina originale'}</a
+				>
+				{#if doc.activity.future}
+					· <a href={doc.activity.source_url} rel="external noopener" target="_blank"
+						>Iscriviti sul sito della sezione</a
+					>
+				{/if}
+			{:else}
+				<span class="nota"
+					>Locandina non pubblica: questa è la fixture di prova fornita dall'utente.</span
+				>
+			{/if}
+		</p>
+	</section>
 	<section class="azioni" aria-label="Azioni">
 		{#if hasLine}
 			<button type="button" onclick={exportGpx}>Esporta GPX</button>
@@ -624,8 +769,117 @@
 	/* mappa in alto a tutta larghezza, con i pulsanti tondi; la scheda le sale sopra */
 	.mappa {
 		position: relative;
-		height: 44dvh;
-		min-height: 280px;
+		height: 40dvh;
+		min-height: 260px;
+	}
+	/* sotto il profilo: apre la vista percorso */
+	.espandi {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.4rem;
+		width: 100%;
+		min-height: 40px;
+		margin-top: 0.15rem;
+		border: 0;
+		border-top: 1px solid var(--border);
+		background: none;
+		color: var(--accent);
+		font: 600 0.85rem var(--font-body);
+		cursor: pointer;
+	}
+	/* profilo subito sotto la mappa: si vedono insieme (ADR 0017) */
+	.striscia {
+		margin: -0.2rem 0 0.6rem;
+		padding: 0.35rem 0.4rem 0.1rem;
+		border-radius: var(--r-md);
+		background: var(--surface);
+		border: 1px solid var(--border);
+	}
+	.striscia :global(figcaption) {
+		font-size: 0.78rem;
+		padding: 0 0.3rem 0.2rem;
+	}
+	/* vista percorso: mappa a tutto schermo, profilo e posizione fissi in basso */
+	.vista {
+		position: fixed;
+		inset: 0;
+		z-index: 60;
+		display: grid;
+		grid-template-rows: minmax(0, 1fr) auto;
+		background: var(--bg);
+	}
+	.vista-mappa {
+		position: relative;
+		min-height: 0;
+	}
+	.vista-mappa :global(.legenda),
+	.vista-mappa :global(.maplibregl-ctrl-top-right) {
+		top: calc(env(safe-area-inset-top) + 4rem);
+	}
+	.vista-testa {
+		position: absolute;
+		top: calc(env(safe-area-inset-top) + 0.7rem);
+		left: 0.9rem;
+		right: 0.9rem;
+		z-index: 4;
+		display: flex;
+		align-items: center;
+		gap: 0.6rem;
+	}
+	.vista-testa b {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		padding: 0.45rem 0.8rem;
+		border-radius: 999px;
+		background: var(--surface);
+		box-shadow: var(--shadow);
+		font: 600 0.92rem var(--font-body);
+	}
+	.vista-pannello {
+		min-width: 0;
+		overflow: hidden;
+		padding: 0.6rem 0.9rem calc(0.8rem + env(safe-area-inset-bottom));
+		background: var(--surface);
+		border-radius: 18px 18px 0 0;
+		box-shadow: 0 -6px 24px rgb(0 0 0 / 14%);
+	}
+	.vista-pannello :global(figure) {
+		width: 100%;
+	}
+	.dove {
+		display: flex;
+		align-items: center;
+		gap: 0.75rem;
+	}
+	.dove button {
+		flex: none;
+		display: inline-flex;
+		align-items: center;
+		gap: 0.4rem;
+		min-height: 44px;
+		padding: 0 1rem;
+		border-radius: 999px;
+		border: 1px solid var(--accent);
+		background: var(--accent);
+		color: var(--on-accent);
+		font: 600 0.9rem var(--font-body);
+		cursor: pointer;
+	}
+	.dove button.attivo {
+		background: transparent;
+		color: var(--accent);
+	}
+	.dove p {
+		margin: 0;
+		font-size: 0.85rem;
+		color: var(--muted);
+	}
+	.dove p :global(b),
+	.dove p b {
+		color: var(--text);
 	}
 	.mappa :global(.legenda),
 	.mappa :global(.maplibregl-ctrl-top-right) {

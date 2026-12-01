@@ -9,12 +9,27 @@
 		stages?: { n: number; name: string; dist_km: number }[];
 		index?: number | null;
 		height?: number;
+		/** striscia sotto la mappa (ADR 0017): solo quota minima e massima, didascalia breve */
+		compact?: boolean;
+		/** posizione dell'utente sul profilo (vista percorso) */
+		here?: number | null;
 	}
 
-	let { points, stages = [], index = $bindable(null), height = 190 }: Props = $props();
+	let {
+		points,
+		stages = [],
+		index = $bindable(null),
+		height = 190,
+		compact = false,
+		here = null
+	}: Props = $props();
 
 	let width = $state(640);
-	const pad = { top: 18, right: 12, bottom: 26, left: 46 };
+	const pad = $derived(
+		compact
+			? { top: 14, right: 8, bottom: 18, left: 38 }
+			: { top: 18, right: 12, bottom: 26, left: 46 }
+	);
 
 	const SLOPE_CLASSES = [
 		{ max: 8, color: '#5f8f6b', label: 'fino all’8%' },
@@ -66,6 +81,7 @@
 	});
 
 	const yTicks = $derived.by(() => {
+		if (compact) return [minEle, maxEle];
 		const span = maxEle - minEle;
 		const step = span <= 300 ? 50 : span <= 800 ? 100 : span <= 1600 ? 200 : 500;
 		const out: number[] = [];
@@ -74,6 +90,7 @@
 	});
 
 	const current = $derived(index != null && points[index] ? points[index] : null);
+	const mine = $derived(here != null && points[here] ? points[here] : null);
 
 	function nearestIndex(distM: number): number {
 		let lo = 0;
@@ -153,6 +170,9 @@
 				<text class="tappa-n" y="4" text-anchor="middle">{s.n}</text>
 			</g>
 		{/each}
+		{#if mine}
+			<circle cx={x(mine[0])} cy={y(mine[1])} r="6" class="io" />
+		{/if}
 		{#if current}
 			<line
 				class="cursore"
@@ -171,13 +191,17 @@
 			)}
 			dalla partenza (tempo netto)
 		{:else}
-			Scorri il profilo per seguire il percorso sulla mappa.
+			{compact
+				? 'Tocca e scorri il profilo: il punto si muove sulla mappa.'
+				: 'Scorri il profilo per seguire il percorso sulla mappa.'}
 		{/if}
-		<span class="legenda" aria-label="Legenda della pendenza">
-			{#each SLOPE_CLASSES as s (s.label)}
-				<span><i style="background:{s.color}"></i>{s.label}</span>
-			{/each}
-		</span>
+		{#if !compact}
+			<span class="legenda" aria-label="Legenda della pendenza">
+				{#each SLOPE_CLASSES as s (s.label)}
+					<span><i style="background:{s.color}"></i>{s.label}</span>
+				{/each}
+			</span>
+		{/if}
 	</figcaption>
 </figure>
 
@@ -216,6 +240,11 @@
 		fill: #fff;
 		stroke: var(--text);
 		stroke-width: 3;
+	}
+	.io {
+		fill: #1a73e8;
+		stroke: #fff;
+		stroke-width: 2.5;
 	}
 	.tappa {
 		fill: #1f2933;

@@ -47,7 +47,9 @@
 			{ d: 'M18 14.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8Z' }
 		],
 		importa: [{ d: 'M12 15V4M7.5 8.5 12 4l4.5 4.5' }, { d: 'M5 14v6h14v-6' }],
-		esporta: [{ d: 'M12 4v11M7.5 10.5 12 15l4.5-4.5' }, { d: 'M5 14v6h14v-6' }]
+		esporta: [{ d: 'M12 4v11M7.5 10.5 12 15l4.5-4.5' }, { d: 'M5 14v6h14v-6' }],
+		espandi: [{ d: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5' }],
+		fatta: [{ c: [12, 12, 8.5] }, { d: 'm8.2 12.3 2.6 2.6 5-5.2' }]
 	} satisfies Record<string, Shape[]>;
 	export type IconName = keyof typeof ICONS;
 	export const iconShapes = (name: IconName): Shape[] => ICONS[name];
