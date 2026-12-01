@@ -6,7 +6,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { generatedAsset } from '#lib/data/paths.ts';
-	import { MONTHS, type ExploreIndex, type ExploreItem } from '#lib/search/explore.ts';
+	import { MONTHS, presetsFor, type ExploreIndex, type ExploreItem } from '#lib/search/explore.ts';
 	import HikeCard from '#lib/ui/HikeCard.svelte';
 	import HikeRow from '#lib/ui/HikeRow.svelte';
 	import Icon from '#lib/ui/Icon.svelte';
@@ -25,13 +25,13 @@
 			? 'Dove andiamo questo fine settimana?'
 			: 'Dove andiamo la prossima volta?';
 
+	// le stesse scorciatoie della mappa, con l'attività della stagione per prima (ADR 0016)
 	const SHORTCUTS = [
 		{ label: 'Vicino a me', query: 'vicino=1' },
-		{ label: 'Mezza giornata', query: 'preset=mezza' },
-		{ label: 'Laghi', query: 'preset=laghi' },
-		{ label: 'Cime', query: 'preset=cima' },
-		{ label: 'Panoramiche', query: 'preset=panorama' },
-		{ label: 'Con bambini', query: 'preset=bambini' }
+		...presetsFor(new Date().getMonth() + 1).map((p) => ({
+			label: p.label,
+			query: `preset=${p.id}`
+		}))
 	];
 
 	onMount(async () => {
