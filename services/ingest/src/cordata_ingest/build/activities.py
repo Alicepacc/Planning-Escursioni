@@ -135,6 +135,35 @@ def finish(
     return doc
 
 
+def retitle_documents(out_dir: Path) -> dict[str, int]:
+    """ADR 0016: ricalcola i titoli delle schede già costruite, dal titolo della locandina,
+    senza ricostruire profili e tappe (per provare le regole dei titoli in pochi secondi)."""
+    changed = 0
+    titles: dict[str, str] = {}
+    for path in sorted(out_dir.glob("*.json")):
+        if path.name == "index.json":
+            continue
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        original = doc.get("source_title") or doc["title"]
+        title, different = clear_title({**doc, "title": original})
+        if title != doc["title"] or doc.get("source_title") != (original if different else None):
+            doc["title"] = title
+            if different:
+                doc["source_title"] = original
+            else:
+                doc.pop("source_title", None)
+            path.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+            changed += 1
+        titles[doc["id"]] = doc["title"]
+    index_path = out_dir / "index.json"
+    if index_path.exists():
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+        for entry in index:
+            entry["title"] = titles.get(entry["id"], entry["title"])
+        index_path.write_text(json.dumps(index, ensure_ascii=False, indent=1), encoding="utf-8")
+    return {"schede": len(titles), "titoli_cambiati": changed}
+
+
 def equipment(act: dict[str, Any], max_ele: float) -> list[str]:
     out = [
         "calzature da escursionismo",

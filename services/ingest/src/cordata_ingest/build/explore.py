@@ -65,12 +65,13 @@ def season(max_ele: float | None, difficulty: str | None, date: str | None = Non
 
 # ADR 0016: attività stagionali. Dai dati (bosco e prati lungo la traccia, quota, mesi
 # consigliati) e dalle parole della scheda; approssimate, e dette tali nell'app.
-SNOW_WORDS = re.compile(r"ciaspol|racchette da neve|schneeschuh", re.IGNORECASE)
+SNOW_WORDS = re.compile(r"ciasp|racchette da neve|schneeschuh", re.IGNORECASE)
 FOLIAGE_WORDS = re.compile(r"foliage|colori d.autunno|larici|autunnal", re.IGNORECASE)
 FLOWER_WORDS = re.compile(r"fioritur|rododendr|stelle alpine|orchide|genzian", re.IGNORECASE)
 FOREST_BAND = (900, 2300)  # quota dei boschi che cambiano colore (latifoglie e larici)
 MEADOW_MIN_ELE = 1400  # prati e pascoli d'alta quota
-FOLIAGE_SHARE = 0.3
+FOLIAGE_SHARE = 0.4
+FOLIAGE_MAX_ELE = 2500  # sopra, la traccia passa per lo più sopra il bosco
 MEADOW_SHARE = 0.2
 
 
@@ -107,7 +108,11 @@ def _cover_shares(
 
 
 def seasonal_tags(
-    text: str, difficulty: str | None, months: list[int], cover: tuple[float, float] | None
+    text: str,
+    difficulty: str | None,
+    months: list[int],
+    cover: tuple[float, float] | None,
+    max_ele: float | None = None,
 ) -> set[str]:
     """Ciaspolate, foliage e fioriture per una scheda."""
     out = set()
@@ -117,7 +122,8 @@ def seasonal_tags(
     if snow:
         out.add("ciaspole")
     forest, meadow = cover or (0.0, 0.0)
-    if FOLIAGE_WORDS.search(text) or (not snow and forest >= FOLIAGE_SHARE and 10 in months):
+    woods = forest >= FOLIAGE_SHARE and (max_ele or 0) <= FOLIAGE_MAX_ELE
+    if FOLIAGE_WORDS.search(text) or (not snow and woods and 10 in months):
         out.add("foliage")
     if FLOWER_WORDS.search(text) or (meadow >= MEADOW_SHARE and (6 in months or 7 in months)):
         out.add("fioriture")
@@ -326,7 +332,9 @@ def build_explore(conn: psycopg.Connection, static_dir: Path) -> dict[str, Any]:
         names = it.pop("_names", None)
         found = tags_from_names(names) if names is not None else tags.get(it["id"], set())
         it["mo"] = season(it.pop("_season_ele", None) or it["max"], it.get("d"), it.get("date"))
-        found |= seasonal_tags(it.pop("_text"), it.get("d"), it["mo"], cover.get(it["id"]))
+        found |= seasonal_tags(
+            it.pop("_text"), it.get("d"), it["mo"], cover.get(it["id"]), it.get("max")
+        )
         if "ciaspole" in found:
             it["mo"] = [12, 1, 2, 3]
         it["tag"] = sorted(found)

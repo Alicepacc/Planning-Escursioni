@@ -73,7 +73,9 @@ def test_attivita_stagionali():
     assert seasonal_tags("Ciaspolata al rifugio", "EAI", [12, 1, 2, 3], None) == {"ciaspole"}
     assert "ciaspole" in seasonal_tags("Uscita con le racchette da neve", "E", summer, None)
     # bosco tra 900 e 2300 m per almeno un terzo della traccia, percorribile a ottobre
-    assert "foliage" in seasonal_tags("Malga Flavona", "E", summer, (0.5, 0.0))
+    assert "foliage" in seasonal_tags("Malga Flavona", "E", summer, (0.5, 0.0), 1800)
+    assert "foliage" not in seasonal_tags("Cima alta", "EE", summer, (0.5, 0.0), 3000)
+    assert "ciaspole" in seasonal_tags("Gruppo Sci e Ciaspe", "E", summer, (0.5, 0.0), 1800)
     assert "foliage" not in seasonal_tags("Malga Flavona", "E", [7, 8, 9], (0.5, 0.0))
     assert "foliage" in seasonal_tags("Tra i larici della Val di Fumo", "E", [7, 8, 9], None)
     # prati d'alta quota a giugno o luglio

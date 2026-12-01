@@ -73,7 +73,7 @@ ELE_PAREN = re.compile(r"\s*\(\s*(?:m\.?\s*)?\d[\d.]*\s*m\.?\s*(?:\)|$)", re.IGN
 # parole di servizio: il titolo è una riga del modulo, non il nome di una gita
 SERVICE = re.compile(r"(?i)posti disponibili|organizza\s*:|iscrizion|quota di partecipazione")
 EVENT_PREFIX = re.compile(
-    r"(?i)^(?:gita|uscita|escursione|escursioni)"
+    r"(?i)^(?:gita|uscita|escursione|escursioni|alpinismo giovanile)"
     r"(?:\s+(?:sociale|giovanile|intersezionale|sezionale|estiva|invernale|notturna|"
     r"di gruppo))?\s*(?:[:–-]\s*)?"
 )
@@ -173,7 +173,7 @@ def _case(word: str, first: bool) -> str:
 def _tidy(title: str) -> str:
     t = re.sub(r"[\u200b\u200c\u200d\u2060\ufeff]", "", title).strip()
     t = DATE_TAIL.sub("", t)
-    t = ELE_PAREN.sub("", t).strip(" –-:,")
+    t = ELE_GARBAGE.sub("", ELE_PAREN.sub("", t)).strip(" –-:,")
     t = " ".join(_case(w, i == 0) for i, w in enumerate(t.split()))
     return t[:1].upper() + t[1:]
 
@@ -193,10 +193,20 @@ def _drop_event(title: str) -> str:
     return t[:1].upper() + t[1:] if t else t
 
 
+# il nome di un gruppo della sezione («Gruppo Sci e Ciaspe I Neveganti»), non di un luogo
+GROUP_NAME = re.compile(
+    r"(?i)^gruppo\s+(?:sci|escursionism\w*|senior\w*|giovan\w*|alpinism\w*|famiglie|over)\b"
+)
+# quota scritta male in coda: «Cima Nuvolau mt 2’57»
+ELE_GARBAGE = re.compile(r"\s+m\.?t?\.?\s*\d[\d.’']*\s*$", re.IGNORECASE)
+
+
 def is_event(title: str) -> bool:
-    """Data, nome di un evento o riga di servizio: non dice dove si va."""
+    """Data, nome di un evento o di un gruppo, riga di servizio: non dice dove si va."""
     t = title.strip()
-    return not t or bool(DATE_TITLE.match(t) or SERVICE.search(t) or EVENT_WORDS.match(t))
+    return not t or bool(
+        DATE_TITLE.match(t) or SERVICE.search(t) or EVENT_WORDS.match(t) or GROUP_NAME.match(t)
+    )
 
 
 def is_bare_name(title: str) -> bool:

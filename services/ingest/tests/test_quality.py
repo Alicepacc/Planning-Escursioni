@@ -55,6 +55,7 @@ def test_titoli_vaghi_dal_percorso():
         "Escursione invernale",
         "Marronata sezionale",
         "Organizza: Posti disponibili: 45",
+        "Gruppo Sci e Ciaspe I Neveganti",
     ):
         title, changed = clear_title(doc(vague, ROUTE, "Casera Palughet"))
         assert changed and title == "Monte Zervoi da Casera Palughet", vague

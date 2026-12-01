@@ -7,6 +7,7 @@ Passi (in ordine):
   trails         schede JSON dei sentieri → apps/web/static/data/sentieri/
   fixture        itinerario della fixture → apps/web/static/data/itinerari/val-d-inferno.json
   all            tutti i passi
+  titoli         ricalcola solo i titoli delle schede già costruite (ADR 0016)
 L'import OSM (osm2pgsql) è descritto in services/ingest/README.md.
 """
 
@@ -30,7 +31,7 @@ WEB_STATIC = repo_root() / "apps" / "web" / "static"
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build dei dati statici della PWA")
-    parser.add_argument("step", choices=(*STEPS, "all"))
+    parser.add_argument("step", choices=(*STEPS, "all", "titoli"))
     args = parser.parse_args(argv)
     steps = STEPS if args.step == "all" else (args.step,)
     conn = connect()
@@ -57,6 +58,8 @@ def main(argv: list[str] | None = None) -> int:
             result = documents.build_trails(store, conn, dem, WEB_STATIC / "data" / "sentieri")
         elif step == "activities":
             result = activities.build_activities(conn, dem, WEB_STATIC / "data" / "attivita")
+        elif step == "titoli":
+            result = activities.retitle_documents(WEB_STATIC / "data" / "attivita")
         elif step == "explore":
             result = explore.build_explore(conn, WEB_STATIC)
         elif step == "graph":
