@@ -7,11 +7,15 @@ from cordata_ingest.activities.reliability import score
 from cordata_ingest.geo.area import contains, in_area
 
 
-def test_area_regione_e_dolomiti_venete():
+def test_zona_alto_adige_trentino_bellunese():
+    # ADR 0016: Alto Adige, Trentino e provincia di Belluno; fuori le Prealpi venete
     assert contains(11.12, 46.07)  # Trento
-    assert contains(11.03, 46.36)  # Cles, Val di Non: dentro (correzione dell'utente)
+    assert contains(11.03, 46.36)  # Cles, Val di Non
+    assert contains(11.94, 46.80)  # Brunico
     assert contains(12.14, 46.54)  # Cortina d'Ampezzo
-    assert contains(11.24, 45.78)  # Pasubio
+    assert contains(12.22, 46.14)  # Belluno
+    assert not contains(11.24, 45.78)  # Pasubio, versante vicentino
+    assert not contains(11.51, 45.87)  # Asiago
     assert not contains(10.99, 45.44)  # Verona, pianura
     assert not contains(12.66, 46.30)  # Dolomiti Friulane
     assert in_area([[11.8, 46.3], [11.82, 46.31]])

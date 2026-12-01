@@ -1,8 +1,10 @@
-"""Area del catalogo (ADR 0015): Trentino-Alto Adige con Dolomiti e Prealpi venete, decisa dalla
-meta dell'escursione.
+"""Zona dell'app (ADR 0016): Alto Adige, Trentino e provincia di Belluno, decisa dal luogo
+dell'escursione, non dalla sezione che l'ha proposta.
 
-Il poligono è in `config/areas/catalogo.geojson`. Un'escursione è nell'area se ci cade
-la maggior parte della sua traccia o, senza traccia, la partenza e i punti chiave.
+Il poligono è in `config/areas/zona.geojson` (confini provinciali OSM uniti e semplificati);
+quello più ampio dell'ADR 0015, con le Prealpi venete, resta in `catalogo.geojson`. Un'escursione
+è nella zona se ci cade la maggior parte della sua traccia o, senza traccia, la partenza e i
+punti chiave.
 """
 
 from __future__ import annotations
@@ -17,7 +19,7 @@ from shapely.prepared import prep
 
 from ..config import repo_root
 
-AREA_FILE = "catalogo.geojson"
+AREA_FILE = "zona.geojson"
 # quota della traccia che deve cadere nell'area
 MIN_SHARE = 0.5
 

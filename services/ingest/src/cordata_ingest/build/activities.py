@@ -337,7 +337,7 @@ def build_activities(conn: psycopg.Connection, dem, out_dir: Path) -> dict[str, 
             continue
         track = json.loads(track_path.read_text(encoding="utf-8"))
         url = manifest.get(act.get("documento", activity_id), {}).get("url")
-        # ADR 0015: solo le escursioni affidabili (da 80 su 100) e nell'area del catalogo
+        # ADR 0015 e 0016: solo le escursioni affidabili (da 80 su 100) e nella zona
         reliability = score(track)
         if reliability["punteggio"] < THRESHOLD or not in_area(track.get("coords")):
             skipped["revisionate"] += 1
@@ -353,12 +353,16 @@ def build_activities(conn: psycopg.Connection, dem, out_dir: Path) -> dict[str, 
     seen = {d["id"] for d in docs}
     for rec_path in sorted((catalog / "record").glob("*.json")) if catalog.exists() else []:
         rec = json.loads(rec_path.read_text(encoding="utf-8"))
-        if rec.get("esito") != "pubblicabile" or not rec.get("area"):
+        if rec.get("esito") != "pubblicabile":
             continue
         track_path = catalog / "tracce" / f"{rec['id']}.json"
         if not track_path.exists():
             continue
         track = json.loads(track_path.read_text(encoding="utf-8"))
+        # ADR 0016: la zona si ricontrolla sulla traccia (il record può venire da un'area più ampia)
+        if not in_area(track.get("coords")):
+            skipped["fuori_zona"] = skipped.get("fuori_zona", 0) + 1
+            continue
         act = {k: v for k, v in rec["attivita"].items() if k != "punti_dal_testo"}
         act["sezione"] = rec["sezione"]
         act["zona"] = zone_for(conn, track["coords"])
