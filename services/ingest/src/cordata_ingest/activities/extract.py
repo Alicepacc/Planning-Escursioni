@@ -35,7 +35,8 @@ OCR_LANGS = "ita+deu"
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 # cellulari: 3xx + 7 cifre (separatori singoli ammessi); così "332 360 326" (sentieri) non è
 # un telefono. Fissi e numeri con prefisso solo nelle righe con parole di contatto.
-MOBILE = re.compile(r"(?<![\d])(?:\+39[\s.]?)?3\d{2}(?:[\s./-]?\d){7}(?![\d])")
+# anche con una cifra in più (refusi e OCR: un prefisso mobile e otto cifre resta un cellulare)
+MOBILE = re.compile(r"(?<![\d])(?:\+39[\s.]?)?3\d{2}(?:[\s./-]?\d){7,8}(?![\d])")
 # cellulari vecchi con 6 cifre dopo il prefisso: solo nelle righe di contatto, perché «332 360 326»
 # può essere un elenco di sentieri
 MOBILE6 = re.compile(r"(?<![\d])(?:\+39[\s.]?)?3\d{2}(?:[\s./-]?\d){6}(?![\d])")

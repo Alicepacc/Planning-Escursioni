@@ -482,3 +482,8 @@ def test_programma_pubblicato_come_pagina_web():
     )
     q = parse(calendar_entry([(1, text)], "2026-03-01"), entry_date="2026-03-01")
     assert (q["difficolta"]["value"], q["durata"]["value"]) == ("EE", "6:00")
+
+
+def test_cellulare_con_una_cifra_in_piu():
+    # numero inventato: prefisso mobile e otto cifre (un refuso o l'OCR aggiungono una cifra)
+    assert "12345678" not in sanitize("Info: 345 12345678")[0]
