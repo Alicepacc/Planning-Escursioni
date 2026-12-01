@@ -39,6 +39,12 @@ ricostruire la traccia della gita e confrontarla.
    torna meglio con dislivello, difficoltà e quota della voce. Si pubblica da 80 di
    affidabilità, come le altre, ma come **percorso proposto**: la scheda dice che è un
    percorso costruito da Cordata per la meta della sezione, non la traccia della gita.
+   Il punteggio dei percorsi proposti ha parti proprie, perché non c'è una traccia della gita
+   da confrontare: dislivello del percorso contro quello dei libretti (45%: pieno entro il 10%,
+   zero oltre il 30%), quota della meta se il libretto la scrive (15%), difficoltà dei
+   sentieri percorsi rispetto a quella dei libretti (20%), numero di libretti che propongono la
+   meta (20%: una proposta vale metà, tre o più valgono pieno). Nei doppioni la traccia di una
+   locandina resta davanti al percorso proposto.
 7. **Tutti i libretti già scaricati**, tenendo solo le gite nella zona: le mete si ripetono
    negli anni e più libretti danno più conferme. Prima si separano i libretti veri dagli
    altri documenti classificati «programma» (notiziari, corsi, progetti) e si leggono anche
