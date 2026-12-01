@@ -284,6 +284,9 @@ def proposals_dir() -> Path:
 
 MAX_ONE_WAY_KM = 16.0
 END_TOLERANCE_M = 150.0
+START_TOLERANCE_M = 300.0
+# un percorso lungo più di due volte e mezza la linea d'aria gira largo per fare dislivello
+MAX_DETOUR = 2.5
 
 
 def _meters(a: tuple[float, float], b: tuple[float, float]) -> float:
@@ -311,8 +314,13 @@ def best_route(
         coords = [[c[0], c[1]] for c in res["coords"]]
         if _meters(tuple(coords[-1]), (dest["lon"], dest["lat"])) > END_TOLERANCE_M:
             continue
+        if _meters(tuple(coords[0]), (start["lon"], start["lat"])) > START_TOLERANCE_M:
+            continue  # il percorso non parte dalla partenza scelta
+        straight = _meters((start["lon"], start["lat"]), (dest["lon"], dest["lat"])) / 1000
         computed = computed_payload(compute_profile(coords, dem, DEFAULT_PARAMS))
         if computed["distance_km"] > MAX_ONE_WAY_KM or computed["ascent_m"] < MIN_DPLUS:
+            continue
+        if straight and computed["distance_km"] > MAX_DETOUR * straight:
             continue
         dev = (computed["ascent_m"] - dplus) / dplus
         if best is None or abs(dev) < abs(best["dev"]):
@@ -320,12 +328,21 @@ def best_route(
     return best
 
 
-def _start_name(conn: Any, start: dict[str, Any]) -> str:
+def _start_name(conn: Any, start: dict[str, Any]) -> str | None:
+    """Il nome della partenza: il suo, il luogo vicino, o il paese entro 3 km."""
     from ..build.quality import start_place
 
-    if start.get("name"):
-        return start["name"]
-    return start_place(conn, start["lon"], start["lat"]) or "parcheggio"
+    name = start.get("name") or start_place(conn, start["lon"], start["lat"])
+    if not name:
+        row = conn.execute(
+            """select coalesce(name_it, name) from gazetteer
+                where kind = any(%s) and ST_DWithin(geom::geography,
+                      ST_SetSRID(ST_Point(%s, %s), 4326)::geography, 3000)
+                order by geom <-> ST_SetSRID(ST_Point(%s, %s), 4326) limit 1""",
+            (["paese", "frazione"], start["lon"], start["lat"], start["lon"], start["lat"]),
+        ).fetchone()
+        name = row[0] if row else None
+    return name[:1].upper() + name[1:] if name else None
 
 
 def propose(conn: Any, dem: Any, key: str, items: list[dict[str, Any]], names: dict) -> dict:

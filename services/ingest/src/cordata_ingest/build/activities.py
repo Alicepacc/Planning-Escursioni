@@ -150,14 +150,14 @@ def proposal_document(
     meta, start = rec["meta"], rec["partenza"]
     dest_point = {"nome": meta["name"], "quota_m": rec.get("quota_libretti") or meta.get("ele")}
     act = {
-        "titolo": f"{meta['name']} da {start['name']}",
+        "titolo": f"{meta['name']} da {start['name']}" if start.get("name") else meta["name"],
         "data": None,
         "difficolta": rec.get("difficolta"),
         "tipo_percorso": "andata_ritorno",
         "salita_m": rec.get("salita_libretti"),
         "quota_max_m": rec.get("quota_libretti"),
-        "partenza": {"nome": start["name"]},
-        "punti_chiave": [{"nome": start["name"]}, dest_point],
+        "partenza": {"nome": start.get("name") or "parcheggio"},
+        "punti_chiave": [{"nome": start.get("name") or "parcheggio"}, dest_point],
         "sezione": "libretti delle sezioni",
         "zona": zone_for(conn, coords),
     }
@@ -165,7 +165,7 @@ def proposal_document(
         "status": "proposta",
         "coords": coords + coords[-2::-1],  # andata e ritorno per la stessa via
         "points": [
-            {"nome": start["name"], "lon": start["lon"], "lat": start["lat"]},
+            {"nome": start.get("name") or "parcheggio", "lon": start["lon"], "lat": start["lat"]},
             {
                 "nome": meta["name"],
                 "lon": meta["lon"],
