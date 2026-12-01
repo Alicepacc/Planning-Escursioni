@@ -47,6 +47,10 @@ def main(argv: list[str] | None = None) -> int:
     cat.add_argument(
         "--titoli", action="store_true", help="solo i titoli, dai record e dalle tracce salvati"
     )
+    lib = sub.add_parser(
+        "libretti", help="percorsi proposti dalle mete dei libretti annuali (ADR 0017)"
+    )
+    lib.add_argument("--limite", type=int, help="solo le N mete più proposte")
     rec = sub.add_parser("reconstruct", help="ricostruisce le tracce delle attività del pilota")
     rec.add_argument("ids", nargs="*", help="solo queste attività (default: tutte)")
     rec.add_argument("--solo-parser", action="store_true", help="campi del parser, senza revisione")
@@ -135,6 +139,10 @@ def main(argv: list[str] | None = None) -> int:
             print(retitle())
         else:
             print(run(limit=args.limite, only_new=not args.tutti))
+    elif args.cmd == "libretti":
+        from .proposed import run as run_proposed
+
+        print(run_proposed(limit=args.limite))
     elif args.cmd == "reconstruct":
         from .pilot import run_reconstruction
 

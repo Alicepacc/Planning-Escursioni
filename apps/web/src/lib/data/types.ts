@@ -96,6 +96,15 @@ export interface TrailOnRoute {
 export interface ItineraryDoc {
 	/** affidabilità della traccia 0-100 (ADR 0015) */
 	/** titolo della locandina, quando quello della scheda è stato reso più chiaro (ADR 0016) */
+	/** percorso proposto dalle mete dei libretti, calcolato da Cordata (ADR 0017) */
+	proposed?: {
+		voci: number;
+		libretti: number;
+		sezioni: string[];
+		anni: string[];
+		fonti: string[];
+		salita_libretti?: number | null;
+	};
 	source_title?: string;
 	reliability?: number;
 	schema: number;

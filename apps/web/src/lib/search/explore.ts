@@ -43,6 +43,8 @@ export interface ExploreItem {
 	nt?: boolean;
 	/** affidabilità della traccia 0-100 (ADR 0015) */
 	r?: number;
+	/** percorso proposto dalle mete dei libretti, calcolato da Cordata (ADR 0017) */
+	pp?: boolean;
 	/** forma semplificata della traccia per le miniature (lon, lat) */
 	ln?: number[][];
 	/** deduplica (§7.5): altre proposte dello stesso itinerario; membro non canonico */

@@ -57,7 +57,11 @@
 			{#if item.min}<span><Icon name="tempo" size={14} />{formatDuration(item.min)}</span>{/if}
 		</span>
 		<span class="stats foot">
-			<Trust ok={item.ok} noTrack={item.nt} score={item.r ?? null} />
+			{#if item.pp}
+				<span class="proposto">Percorso proposto</span>
+			{:else}
+				<Trust ok={item.ok} noTrack={item.nt} score={item.r ?? null} />
+			{/if}
 			{#if item.max}<span class="src">fino a {formatMeters(item.max)}</span>{/if}
 		</span>
 	</span>
@@ -116,5 +120,16 @@
 	}
 	.foot {
 		margin-top: 0.35rem;
+	}
+	.proposto {
+		display: inline-flex;
+		align-items: center;
+		height: 1.4rem;
+		padding: 0 0.45rem;
+		border-radius: 7px;
+		background: color-mix(in srgb, var(--rust) 14%, var(--surface));
+		color: var(--rust);
+		font: 600 0.75rem var(--font-body);
+		white-space: nowrap;
 	}
 </style>

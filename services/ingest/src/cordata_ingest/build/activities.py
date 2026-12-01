@@ -142,6 +142,60 @@ def finish(
     return doc
 
 
+def proposal_document(
+    rec: dict[str, Any], coords: list[list[float]], conn: Any, dem: Any
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    """Scheda di un percorso proposto dai libretti (ADR 0017): andata e ritorno dalla partenza
+    scelta alla meta. Restituisce scheda, campi e traccia (per i controlli di qualità)."""
+    meta, start = rec["meta"], rec["partenza"]
+    dest_point = {"nome": meta["name"], "quota_m": rec.get("quota_libretti") or meta.get("ele")}
+    act = {
+        "titolo": f"{meta['name']} da {start['name']}",
+        "data": None,
+        "difficolta": rec.get("difficolta"),
+        "tipo_percorso": "andata_ritorno",
+        "salita_m": rec.get("salita_libretti"),
+        "quota_max_m": rec.get("quota_libretti"),
+        "partenza": {"nome": start["name"]},
+        "punti_chiave": [{"nome": start["name"]}, dest_point],
+        "sezione": "libretti delle sezioni",
+        "zona": zone_for(conn, coords),
+    }
+    track = {
+        "status": "proposta",
+        "coords": coords + coords[-2::-1],  # andata e ritorno per la stessa via
+        "points": [
+            {"nome": start["name"], "lon": start["lon"], "lat": start["lat"]},
+            {
+                "nome": meta["name"],
+                "lon": meta["lon"],
+                "lat": meta["lat"],
+                "quota_dichiarata": rec.get("quota_libretti"),
+            },
+        ],
+        "reasons": [],
+        "checks": {},
+    }
+    doc = activity_document(rec["id"], act, track, (rec.get("fonti") or [None])[0], conn, dem)
+    doc["id"] = rec["id"]
+    doc["reliability"] = rec["affidabilita"]["punteggio"]
+    doc["proposed"] = {
+        "voci": rec["voci"],
+        "libretti": len(rec["libretti"]),
+        "sezioni": rec["sezioni"],
+        "anni": rec["anni"],
+        "fonti": rec["fonti"],
+        "salita_libretti": rec.get("salita_libretti"),
+    }
+    doc["activity"]["organizers"] = rec["sezioni"][:4]
+    doc["activity"]["signup_note"] = ""
+    doc["attribution"][0] = (
+        "Meta: libretti annuali delle sezioni CAI e SAT (con link agli originali); percorso "
+        "calcolato da Cordata sui sentieri del catasto"
+    )
+    return doc, act, track
+
+
 def retitle_documents(out_dir: Path) -> dict[str, int]:
     """ADR 0016: ricalcola i titoli delle schede già costruite, dal titolo della locandina,
     senza ricostruire profili e tappe (per provare le regole dei titoli in pochi secondi)."""
@@ -467,6 +521,27 @@ def build_activities(conn: psycopg.Connection, dem, out_dir: Path) -> dict[str, 
         coords[doc["id"]] = track["coords"]
         statuses[doc["id"]] = track["status"]
         skipped["catalogo"] += 1
+    # percorsi proposti dai libretti (ADR 0017): dopo le locandine, che restano davanti
+    proposals = data_dir() / "activities" / "proposte"
+    for rec_path in sorted((proposals / "record").glob("*.json")) if proposals.exists() else []:
+        rec = json.loads(rec_path.read_text(encoding="utf-8"))
+        track_path = proposals / "tracce" / f"{rec['id']}.json"
+        if rec.get("esito") != "pubblicabile" or not track_path.exists():
+            continue
+        one_way = json.loads(track_path.read_text(encoding="utf-8"))
+        if not in_area(one_way):
+            skipped["fuori_zona"] = skipped.get("fuori_zona", 0) + 1
+            continue
+        doc, act, track = proposal_document(rec, one_way, conn, dem)
+        doc = finish(doc, act, track, review)
+        if doc is None or doc["id"] in seen:
+            continue
+        seen.add(doc["id"])
+        doc["_section"] = "libretti"
+        docs.append(doc)
+        coords[doc["id"]] = track["coords"]
+        statuses[doc["id"]] = "proposta"
+        skipped["proposte"] = skipped.get("proposte", 0) + 1
     # la deduplica confronta le tracce: le attività senza linea restano a sé
     dedup = link_duplicates([d for d in docs if d["line"]], coords)
     index = []
@@ -502,6 +577,7 @@ def build_activities(conn: psycopg.Connection, dem, out_dir: Path) -> dict[str, 
         "dal_catalogo": skipped["catalogo"],
         "revisionate_escluse": skipped["revisionate"],
         "fuori_zona": skipped.get("fuori_zona", 0),
+        "proposte": skipped.get("proposte", 0),
         "tappe_lontane": skipped.get("tappe_lontane", 0),
         "rimosse": len(stale),
         **dedup,

@@ -310,6 +310,18 @@
 			: `La traccia segue i sentieri della carta e i punti della locandina di ${who}${when}.`;
 	});
 
+	// percorsi proposti dai libretti (ADR 0017)
+	const proposedText = $derived.by(() => {
+		const p = doc.proposed;
+		if (!p) return '';
+		const years =
+			p.anni.length > 1 ? `dal ${p.anni[0]} al ${p.anni[p.anni.length - 1]}` : `nel ${p.anni[0]}`;
+		const climb = p.salita_libretti
+			? ` Il dislivello dei libretti è ${formatMeters(p.salita_libretti)}: quello del percorso è ${formatMeters(c.ascent_m)}.`
+			: '';
+		return `Le sezioni ci vanno spesso: ${p.voci} proposte ${years} in ${p.sezioni.length} ${p.sezioni.length === 1 ? 'sezione' : 'sezioni'}. Il percorso parte da ${doc.start.nome} e segue i sentieri della carta fino alla meta, andata e ritorno.${climb}`;
+	});
+
 	async function share() {
 		const data = { title: doc.title, text: doc.summary ?? doc.title, url: location.href };
 		try {
@@ -468,7 +480,11 @@
 	<h1>{doc.title}</h1>
 	<div class="tags">
 		<DiffPill code={doc.difficulty.cai ?? doc.difficulty.raw} label />
-		<Trust ok={hasLine && verified} noTrack={!hasLine} score={doc.reliability ?? null} long />
+		{#if doc.proposed}
+			<span class="proposto">Percorso proposto · {doc.reliability}%</span>
+		{:else}
+			<Trust ok={hasLine && verified} noTrack={!hasLine} score={doc.reliability ?? null} long />
+		{/if}
 	</div>
 	<MetricsHeader
 		{minutes}
@@ -654,8 +670,13 @@
 		<aside class="fiducia">
 			<span class="scudo"><Icon name="affidabile" size={24} stroke={2.2} /></span>
 			<div>
-				<b>Perché ci fidiamo di questa traccia</b>
-				<p>{trustText}</p>
+				{#if doc.proposed}
+					<b>Perché lo proponiamo</b>
+					<p>{proposedText}</p>
+				{:else}
+					<b>Perché ci fidiamo di questa traccia</b>
+					<p>{trustText}</p>
+				{/if}
 			</div>
 		</aside>
 	{/if}
@@ -692,12 +713,29 @@
 		<h2>
 			{isActivity && doc.activity.future ? 'Gita in programma' : 'Da dove viene'}
 		</h2>
-		<p>
-			Proposta da {doc.activity.organizers.join(', ')} per il
-			<strong>{formatDate(doc.activity.date)}</strong>{doc.source_title
-				? `, con il titolo «${doc.source_title}»`
-				: ''}.
-		</p>
+		{#if doc.proposed}
+			<p>
+				La meta compare {doc.proposed.voci} volte in {doc.proposed.libretti}
+				{doc.proposed.libretti === 1 ? 'libretto' : 'libretti'} annuali ({doc.proposed.sezioni.join(
+					', '
+				)}). Il percorso l'ha calcolato Cordata sui sentieri del catasto: non è la traccia di una
+				gita della sezione.
+			</p>
+			<ul class="libretti">
+				{#each doc.proposed.fonti as url, i (url)}
+					<li>
+						<a href={url} rel="external noopener" target="_blank">Libretto {i + 1}</a>
+					</li>
+				{/each}
+			</ul>
+		{:else}
+			<p>
+				Proposta da {doc.activity.organizers.join(', ')} per il
+				<strong>{formatDate(doc.activity.date)}</strong>{doc.source_title
+					? `, con il titolo «${doc.source_title}»`
+					: ''}.
+			</p>
+		{/if}
 		<p>
 			Partenza: {[
 				`${doc.start.nome || '–'}${doc.start.quota_m ? ` (${formatMeters(doc.start.quota_m)})` : ''}`,
@@ -1186,5 +1224,23 @@
 		gap: 0.25rem 0.75rem;
 		font-size: 0.8rem;
 		color: var(--muted);
+	}
+	.proposto {
+		display: inline-flex;
+		align-items: center;
+		height: 1.6rem;
+		padding: 0 0.55rem;
+		border-radius: 8px;
+		background: color-mix(in srgb, var(--rust) 14%, var(--surface));
+		color: var(--rust);
+		font: 600 0.8rem var(--font-body);
+	}
+	.libretti {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.3rem 1rem;
+		list-style: none;
+		padding: 0;
+		margin: 0.4rem 0;
 	}
 </style>

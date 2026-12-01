@@ -243,7 +243,8 @@ def _itinerary_items(folder: Path, kind: str) -> list[dict[str, Any]]:
         when = act.get("date")
         src = f"{organizers}, {'/'.join(reversed(when.split('-')))}" if when else organizers
         verification = doc.get("verification") or {}
-        verified = verification.get("status", "auto_ok") == "auto_ok"
+        # i percorsi proposti (ADR 0017) sono calcolati da Cordata: i loro numeri valgono
+        verified = verification.get("status", "auto_ok") in ("auto_ok", "proposta")
 
         def pick(declared: Any, computed: Any, digits: int = 0, ok: bool = verified) -> Any:
             value = declared if declared is not None else (computed if ok else None)
@@ -277,8 +278,9 @@ def _itinerary_items(folder: Path, kind: str) -> list[dict[str, Any]]:
                 "b": doc["bbox"],
                 "p": mini_profile(doc["profile"]["points"]) if verified else [],
                 "ln": silhouette(doc["line"]) if doc["line"] else [],
-                "ok": verified,
+                "ok": verified and not doc.get("proposed"),
                 **({"r": doc["reliability"]} if doc.get("reliability") is not None else {}),
+                **({"pp": True} if doc.get("proposed") else {}),
                 **({} if doc["line"] else {"nt": True}),
                 # deduplica (§7.5): altre proposte dello stesso itinerario, membri nascosti
                 **({"alt": len(doc["proposals"]) - 1} if doc.get("proposals") else {}),
@@ -351,6 +353,7 @@ def build_explore(conn: psycopg.Connection, static_dir: Path) -> dict[str, Any]:
             "p": f"mini-profilo: {PROFILE_SAMPLES} quote equidistanti",
             "ln": "forma della traccia per le miniature (al massimo 40 punti, lon/lat)",
             "r": "affidabilità della traccia, 0-100 (ADR 0015): nell'app solo da 80 in su",
+            "pp": "percorso proposto dalle mete dei libretti, calcolato da Cordata (ADR 0017)",
             "tag": "luoghi OSM vicini alla traccia; ciaspole, foliage, fioriture (ADR 0016)",
         },
         "items": items,
