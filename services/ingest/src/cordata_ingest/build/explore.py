@@ -14,6 +14,7 @@ Scrive `static/data/esplora/index.json` e `static/data/esplora/luoghi.json`.
 from __future__ import annotations
 
 import json
+import re
 import time
 from pathlib import Path
 from typing import Any
@@ -60,6 +61,67 @@ def season(max_ele: float | None, difficulty: str | None, date: str | None = Non
     if max_ele < 2400:
         return [6, 7, 8, 9, 10]
     return [7, 8, 9]
+
+
+# ADR 0016: attività stagionali. Dai dati (bosco e prati lungo la traccia, quota, mesi
+# consigliati) e dalle parole della scheda; approssimate, e dette tali nell'app.
+SNOW_WORDS = re.compile(r"ciaspol|racchette da neve|schneeschuh", re.IGNORECASE)
+FOLIAGE_WORDS = re.compile(r"foliage|colori d.autunno|larici|autunnal", re.IGNORECASE)
+FLOWER_WORDS = re.compile(r"fioritur|rododendr|stelle alpine|orchide|genzian", re.IGNORECASE)
+FOREST_BAND = (900, 2300)  # quota dei boschi che cambiano colore (latifoglie e larici)
+MEADOW_MIN_ELE = 1400  # prati e pascoli d'alta quota
+FOLIAGE_SHARE = 0.3
+MEADOW_SHARE = 0.2
+
+
+def _cover_shares(
+    conn: psycopg.Connection, profiles: dict[str, list[list[float]]]
+) -> dict[str, tuple[float, float]]:
+    """Per ogni traccia: quota dei punti nel bosco tra 900 e 2300 m e nei prati sopra 1400 m
+    (coperture OSM nella tabella `copertura`). Vuoto se la tabella non c'è."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT to_regclass('copertura')")
+        if cur.fetchone()[0] is None:
+            return {}
+        cur.execute(
+            "CREATE TEMP TABLE IF NOT EXISTS esplora_punti (id text, ele real, geom geometry)"
+        )
+        cur.execute("TRUNCATE esplora_punti")
+        with cur.copy("COPY esplora_punti (id, ele, geom) FROM STDIN") as copy:
+            for item_id, points in profiles.items():
+                step = max(1, len(points) // 120)  # basta un campione della traccia
+                for p in points[::step]:
+                    copy.write_row((item_id, p[1], f"SRID=4326;POINT({p[2]} {p[3]})"))
+        cur.execute(
+            """SELECT p.id, count(*),
+                      count(*) FILTER (WHERE p.ele BETWEEN %s AND %s AND EXISTS (
+                          SELECT 1 FROM copertura c
+                           WHERE c.kind = 'bosco' AND ST_Intersects(c.geom, p.geom))),
+                      count(*) FILTER (WHERE p.ele >= %s AND EXISTS (
+                          SELECT 1 FROM copertura c
+                           WHERE c.kind = 'prato' AND ST_Intersects(c.geom, p.geom)))
+                 FROM esplora_punti p GROUP BY p.id""",
+            (*FOREST_BAND, MEADOW_MIN_ELE),
+        )
+        return {i: (bosco / n, prato / n) for i, n, bosco, prato in cur.fetchall() if n}
+
+
+def seasonal_tags(
+    text: str, difficulty: str | None, months: list[int], cover: tuple[float, float] | None
+) -> set[str]:
+    """Ciaspolate, foliage e fioriture per una scheda."""
+    out = set()
+    snow = bool(difficulty and difficulty.upper().startswith("EAI")) or bool(
+        SNOW_WORDS.search(text)
+    )
+    if snow:
+        out.add("ciaspole")
+    forest, meadow = cover or (0.0, 0.0)
+    if FOLIAGE_WORDS.search(text) or (not snow and forest >= FOLIAGE_SHARE and 10 in months):
+        out.add("foliage")
+    if FLOWER_WORDS.search(text) or (meadow >= MEADOW_SHARE and (6 in months or 7 in months)):
+        out.add("fioriture")
+    return out
 
 
 def mini_profile(points: list[list[float]], n: int = PROFILE_SAMPLES) -> list[int]:
@@ -216,6 +278,10 @@ def _itinerary_items(folder: Path, kind: str) -> list[dict[str, Any]]:
                 **({"alt": len(doc["proposals"]) - 1} if doc.get("proposals") else {}),
                 **({"hide": True} if doc.get("canonical") not in (None, doc["id"]) else {}),
                 "_line": doc["line"],
+                "_prof": doc["profile"]["points"] if doc["line"] else [],
+                "_text": " ".join(
+                    [doc["title"], doc.get("source_title") or "", doc.get("summary") or ""]
+                ),
                 "_names": None if verified else stage_names,
                 "_season_ele": d.get("max_ele_m")
                 or (max(stage_eles) if stage_eles else None)
@@ -255,13 +321,16 @@ def build_explore(conn: psycopg.Connection, static_dir: Path) -> dict[str, Any]:
         data / "itinerari", "itinerario"
     )
     tags = _tags_for(conn, {it["id"]: it["_line"] for it in items})
+    cover = _cover_shares(conn, {it["id"]: it["_prof"] for it in items if it["_prof"]})
     for it in items:
         names = it.pop("_names", None)
-        it["tag"] = sorted(
-            tags_from_names(names) if names is not None else tags.get(it["id"], set())
-        )
+        found = tags_from_names(names) if names is not None else tags.get(it["id"], set())
         it["mo"] = season(it.pop("_season_ele", None) or it["max"], it.get("d"), it.get("date"))
-        del it["_line"]
+        found |= seasonal_tags(it.pop("_text"), it.get("d"), it["mo"], cover.get(it["id"]))
+        if "ciaspole" in found:
+            it["mo"] = [12, 1, 2, 3]
+        it["tag"] = sorted(found)
+        del it["_line"], it["_prof"]
     out = data / "esplora"
     out.mkdir(parents=True, exist_ok=True)
     payload = {
@@ -274,7 +343,7 @@ def build_explore(conn: psycopg.Connection, static_dir: Path) -> dict[str, Any]:
             "p": f"mini-profilo: {PROFILE_SAMPLES} quote equidistanti",
             "ln": "forma della traccia per le miniature (al massimo 40 punti, lon/lat)",
             "r": "affidabilità della traccia, 0-100 (ADR 0015): nell'app solo da 80 in su",
-            "tag": "luoghi OSM vicini alla traccia",
+            "tag": "luoghi OSM vicini alla traccia; ciaspole, foliage, fioriture (ADR 0016)",
         },
         "items": items,
     }

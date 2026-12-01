@@ -1,11 +1,12 @@
 <script lang="ts">
 	// Scopri (ADR 0015): la pagina iniziale. Ricerca, scorciatoie verso la mappa già filtrata,
-	// avviso di primo uso sull'affidabilità, gite CAI in programma e itinerari verificati.
+	// avviso di primo uso sull'affidabilità, escursioni da fare in questo mese e le più affidabili
+	// (ADR 0016: l'escursione del weekend, non il calendario delle sezioni).
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { generatedAsset } from '#lib/data/paths.ts';
-	import type { ExploreIndex, ExploreItem } from '#lib/search/explore.ts';
+	import { MONTHS, type ExploreIndex, type ExploreItem } from '#lib/search/explore.ts';
 	import HikeCard from '#lib/ui/HikeCard.svelte';
 	import HikeRow from '#lib/ui/HikeRow.svelte';
 	import Icon from '#lib/ui/Icon.svelte';
@@ -48,16 +49,19 @@
 		}
 	});
 
-	const upcoming = $derived(
+	const month = new Date().getMonth() + 1;
+	const monthName = MONTHS[month - 1];
+	// da fare adesso: stagione consigliata che comprende questo mese, le più affidabili prima
+	const now = $derived(
 		(items ?? [])
-			.filter((i) => i.fut && i.date)
-			.sort((a, b) => (a.date ?? '').localeCompare(b.date ?? ''))
+			.filter((i) => i.mo.includes(month) && !i.nt)
+			.sort((a, b) => (b.r ?? 0) - (a.r ?? 0))
 			.slice(0, 10)
 	);
 	const picks = $derived(
 		(items ?? [])
-			.filter((i) => i.ok && !i.fut)
-			.sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''))
+			.filter((i) => i.ok || (i.r ?? 0) >= 90)
+			.sort((a, b) => (b.r ?? 0) - (a.r ?? 0))
 			.slice(0, 6)
 	);
 	const count = $derived(items?.length ?? 0);
@@ -131,21 +135,21 @@
 	{:else if !items}
 		<p class="nota">Caricamento…</p>
 	{:else}
-		{#if upcoming.length}
-			<section aria-labelledby="programma">
+		{#if now.length}
+			<section aria-labelledby="adesso">
 				<div class="sec">
-					<h2 id="programma">In programma con il CAI</h2>
+					<h2 id="adesso">Da fare a {monthName}</h2>
 					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- percorso da resolve() con parametri -->
-					<a href={`${resolve('/mappa')}?futuro=1`}>Vedi tutte</a>
+					<a href={`${resolve('/mappa')}?mese=${month}`}>Vedi tutte</a>
 				</div>
 				<div class="carousel">
-					{#each upcoming as item (item.id)}<HikeCard {item} href={hrefFor(item)} />{/each}
+					{#each now as item (item.id)}<HikeCard {item} href={hrefFor(item)} />{/each}
 				</div>
 			</section>
 		{/if}
 		<section aria-labelledby="itinerari">
 			<div class="sec">
-				<h2 id="itinerari">Itinerari verificati</h2>
+				<h2 id="itinerari">Le tracce più affidabili</h2>
 				<a href={resolve('/mappa')}>Tutte le {count}</a>
 			</div>
 			{#each picks as item (item.id)}<HikeRow {item} href={hrefFor(item)} />{/each}

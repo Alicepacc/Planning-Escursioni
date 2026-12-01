@@ -3,6 +3,7 @@
 	import {
 		EMPTY_FILTERS,
 		MONTHS,
+		SEASON_LABEL,
 		TAG_LABEL,
 		TYPE_LABEL,
 		type Difficulty,
@@ -14,11 +15,9 @@
 	interface Props {
 		filters: Filters;
 		count: number;
-		/** sezioni organizzatrici presenti nell'indice */
-		sections?: string[];
 		onclose: () => void;
 	}
-	let { filters = $bindable(), count, sections = [], onclose }: Props = $props();
+	let { filters = $bindable(), count, onclose }: Props = $props();
 
 	const DIFFS: Difficulty[] = ['T', 'E', 'EE', 'EEA', 'EAI'];
 	const HOURS = [1, 2, 3, 4, 5, 6, 7, 8, 10];
@@ -139,6 +138,16 @@
 
 		<fieldset>
 			<legend>Quota massima (m)</legend>
+			<div class="toggle quote">
+				{#each [null, 2000, 2500, 3000] as q (q)}
+					<button
+						type="button"
+						aria-pressed={filters.minEle === q && (q != null || filters.maxEle == null)}
+						onclick={() => (filters = { ...filters, minEle: q, maxEle: null })}
+						>{q == null ? 'Qualsiasi' : `oltre ${q.toLocaleString('it-IT')}`}</button
+					>
+				{/each}
+			</div>
 			<label
 				>da <input
 					type="number"
@@ -162,7 +171,7 @@
 		</fieldset>
 
 		<fieldset>
-			<legend>Difficoltà CAI</legend>
+			<legend>Difficoltà</legend>
 			<div class="toggle">
 				{#each DIFFS as dif (dif)}
 					<button
@@ -188,6 +197,23 @@
 					>
 				{/each}
 			</div>
+		</fieldset>
+
+		<fieldset>
+			<legend>Attività stagionali</legend>
+			<div class="toggle">
+				{#each Object.entries(SEASON_LABEL) as [t, label] (t)}
+					<button
+						type="button"
+						aria-pressed={filters.tags.includes(t as Tag)}
+						onclick={() => (filters = { ...filters, tags: toggle(filters.tags, t as Tag) })}
+						>{label}</button
+					>
+				{/each}
+			</div>
+			<p class="nota">
+				Indicative: dal bosco e dai prati lungo il percorso, dalla quota e dalla descrizione.
+			</p>
 		</fieldset>
 
 		<fieldset>
@@ -242,28 +268,6 @@
 				{/if}
 			</div>
 			{#if geoError}<p class="nota">{geoError}</p>{/if}
-		</fieldset>
-
-		<fieldset>
-			<legend>Sezione</legend>
-			<div class="toggle">
-				{#each sections as s (s)}
-					<button
-						type="button"
-						aria-pressed={filters.sections.includes(s)}
-						onclick={() => (filters = { ...filters, sections: toggle(filters.sections, s) })}
-						>{s}</button
-					>
-				{/each}
-			</div>
-			<label class="check"
-				><input
-					type="checkbox"
-					checked={filters.futureOnly}
-					onchange={(e) => (filters = { ...filters, futureOnly: e.currentTarget.checked })}
-				/> solo attività in programma (con data futura)</label
-			>
-			<p class="nota">Raggiungibile con i mezzi pubblici: in una fase successiva.</p>
 		</fieldset>
 	</div>
 
@@ -373,21 +377,13 @@
 		font-weight: 700;
 		flex: 1;
 	}
-	.check {
-		display: flex;
-		gap: 0.5rem;
-		align-items: center;
-		width: 100%;
-	}
-	.check input {
-		min-height: auto;
-		width: 1.2rem;
-		height: 1.2rem;
-	}
 	.nota {
 		color: var(--muted);
 		font-size: 0.85rem;
 		margin: 0.2rem 0 0;
 		width: 100%;
+	}
+	.quote {
+		margin-bottom: 0.5rem;
 	}
 </style>

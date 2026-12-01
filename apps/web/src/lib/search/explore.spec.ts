@@ -3,6 +3,7 @@ import {
 	EMPTY_FILTERS,
 	PRESETS,
 	chipsFor,
+	presetsFor,
 	filterItems,
 	haversineKm,
 	removeChip,
@@ -110,5 +111,23 @@ describe('gite senza punto sulla mappa (ADR 0013)', () => {
 	it('vanno in fondo nell ordine per distanza', () => {
 		const sorted = sortItems([senza, vicina], 'distanza', EMPTY_FILTERS, [11.35, 46.5]);
 		expect(sorted.map((i) => i.id)).toEqual(['vicina', 'senza']);
+	});
+});
+
+describe('attività stagionali e quota (ADR 0016)', () => {
+	it('mette per prima l attività della stagione', () => {
+		expect(presetsFor(12)[0].id).toBe('ciaspole');
+		expect(presetsFor(7)[0].id).toBe('fioriture');
+		expect(presetsFor(10)[0].id).toBe('foliage');
+		expect(presetsFor(4).map((p) => p.id)).toEqual(PRESETS.map((p) => p.id));
+	});
+	it('filtra per etichetta stagionale e per quota minima', () => {
+		const neve = item({ id: 'neve', tag: ['ciaspole'], max: 1900 });
+		const alta = item({ id: 'alta', tag: [], max: 3100 });
+		const ciaspole = PRESETS.find((p) => p.id === 'ciaspole')!.apply(EMPTY_FILTERS);
+		expect(filterItems([neve, alta], ciaspole).map((i) => i.id)).toEqual(['neve']);
+		const quota = PRESETS.find((p) => p.id === 'quota')!.apply(EMPTY_FILTERS);
+		expect(filterItems([neve, alta], quota).map((i) => i.id)).toEqual(['alta']);
+		expect(chipsFor(ciaspole).map((c) => c.label)).toEqual(['Ciaspolate (inverno)']);
 	});
 });

@@ -14,11 +14,11 @@
 	import {
 		EMPTY_FILTERS,
 		PRESETS,
+		presetsFor,
 		chipsFor,
 		filterItems,
 		haversineKm,
 		removeChip,
-		sectionsIn,
 		sortItems,
 		textScore,
 		type BBox,
@@ -75,9 +75,12 @@
 		if (preset && PRESETS.some((p) => p.id === preset)) togglePreset(preset);
 		const q = params.get('q');
 		if (q) await runSearch(q);
-		if (params.has('futuro')) filters = { ...filters, futureOnly: true };
+		const mese = Number(params.get('mese'));
+		if (mese >= 1 && mese <= 12) filters = { ...filters, month: mese };
 		if (params.has('vicino')) locateMe();
 	});
+
+	const presets = presetsFor(new Date().getMonth() + 1);
 
 	let locating = $state(false);
 	function locateMe() {
@@ -383,7 +386,7 @@
 		</form>
 		<div class="preset" role="group" aria-label="Preset rapidi">
 			{#if locating}<span class="cerco">Cerco la posizione…</span>{/if}
-			{#each PRESETS as p (p.id)}
+			{#each presets as p (p.id)}
 				<button type="button" aria-pressed={p.active(filters)} onclick={() => togglePreset(p.id)}
 					>{p.label}</button
 				>
@@ -470,12 +473,7 @@
 		aria-label="Chiudi i filtri"
 		onclick={() => (showFilters = false)}
 	></button>
-	<FiltersPanel
-		bind:filters
-		count={results.length}
-		sections={sectionsIn(items)}
-		onclose={() => (showFilters = false)}
-	/>
+	<FiltersPanel bind:filters count={results.length} onclose={() => (showFilters = false)} />
 {/if}
 
 <style>

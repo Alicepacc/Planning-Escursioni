@@ -6,7 +6,10 @@
 /** a: attività CAI dalla locandina; i: itinerario (la fixture, anch'essa da una locandina) */
 export type ItemKind = 'a' | 'i';
 export type RouteType = 'anello' | 'andata_ritorno' | 'traversata';
-export type Tag = 'lago' | 'cima' | 'rifugio' | 'acqua' | 'panorama';
+export type PlaceTag = 'lago' | 'cima' | 'rifugio' | 'acqua' | 'panorama';
+/** attività stagionali (ADR 0016), dedotte da bosco e prati lungo la traccia, quota e parole */
+export type SeasonTag = 'ciaspole' | 'foliage' | 'fioriture';
+export type Tag = PlaceTag | SeasonTag;
 export type Difficulty = 'T' | 'E' | 'EE' | 'EEA' | 'EAI';
 export type SortKey = 'rilevanza' | 'distanza' | 'durata' | 'dislivello' | 'data';
 export type BBox = [number, number, number, number];
@@ -101,12 +104,18 @@ export const EMPTY_FILTERS: Filters = {
 	area: null
 };
 
-export const TAG_LABEL: Record<Tag, string> = {
+export const TAG_LABEL: Record<PlaceTag, string> = {
 	lago: 'Lago',
 	cima: 'Cima',
 	rifugio: 'Rifugio',
 	acqua: 'Punto acqua',
 	panorama: 'Panoramico'
+};
+
+export const SEASON_LABEL: Record<SeasonTag, string> = {
+	ciaspole: 'Ciaspolate (inverno)',
+	foliage: 'Foliage (autunno)',
+	fioriture: 'Fioriture (giugno e luglio)'
 };
 
 export const TYPE_LABEL: Record<RouteType, string> = {
@@ -260,8 +269,28 @@ export interface Preset {
 	active: (f: Filters) => boolean;
 }
 
-/** Preset rapidi (§5.1): ogni preset imposta filtri visibili e modificabili. */
+function tagPreset(id: string, label: string, tag: Tag): Preset {
+	return {
+		id,
+		label,
+		apply: (f) => ({ ...f, tags: withTag(f.tags, tag) }),
+		active: (f) => f.tags.includes(tag)
+	};
+}
+
+/** Preset rapidi (§5.1, ADR 0016): attività stagionali, quota, durata. Ogni preset imposta
+ * filtri visibili e modificabili. */
 export const PRESETS: Preset[] = [
+	tagPreset('ciaspole', 'Ciaspolate', 'ciaspole'),
+	tagPreset('foliage', 'Foliage', 'foliage'),
+	tagPreset('fioriture', 'Fioriture', 'fioriture'),
+	tagPreset('laghi', 'Laghi alpini', 'lago'),
+	{
+		id: 'quota',
+		label: 'Oltre 2500 m',
+		apply: (f) => ({ ...f, minEle: 2500, maxEle: null }),
+		active: (f) => f.minEle === 2500
+	},
 	{
 		id: 'mezza',
 		label: 'Mezza giornata',
@@ -269,36 +298,33 @@ export const PRESETS: Preset[] = [
 		active: (f) => f.maxMinutes === 210 && f.minMinutes == null
 	},
 	{
-		id: 'intera',
-		label: 'Giornata intera',
-		apply: (f) => ({ ...f, minMinutes: 240, maxMinutes: 480 }),
-		active: (f) => f.minMinutes === 240 && f.maxMinutes === 480
-	},
-	{
 		id: 'bambini',
 		label: 'Facile con bambini',
 		apply: (f) => ({ ...f, difficulties: ['T', 'E'], maxMinutes: 150, maxUp: 400 }),
 		active: (f) => f.maxMinutes === 150 && f.maxUp === 400 && f.difficulties.join() === 'T,E'
 	},
-	{
-		id: 'panorama',
-		label: 'Panoramico',
-		apply: (f) => ({ ...f, tags: withTag(f.tags, 'panorama') }),
-		active: (f) => f.tags.includes('panorama')
-	},
-	{
-		id: 'laghi',
-		label: 'Laghi',
-		apply: (f) => ({ ...f, tags: withTag(f.tags, 'lago') }),
-		active: (f) => f.tags.includes('lago')
-	},
-	{
-		id: 'cima',
-		label: 'Cima',
-		apply: (f) => ({ ...f, tags: withTag(f.tags, 'cima') }),
-		active: (f) => f.tags.includes('cima')
-	}
+	tagPreset('panorama', 'Panoramico', 'panorama')
 ];
+
+/** Prima l'attività della stagione: le ciaspolate d'inverno, le fioriture a inizio estate… */
+const SEASON_FIRST: Record<number, string> = {
+	12: 'ciaspole',
+	1: 'ciaspole',
+	2: 'ciaspole',
+	3: 'ciaspole',
+	6: 'fioriture',
+	7: 'fioriture',
+	8: 'laghi',
+	9: 'foliage',
+	10: 'foliage',
+	11: 'foliage'
+};
+
+export function presetsFor(month: number): Preset[] {
+	const first = SEASON_FIRST[month];
+	const lead = PRESETS.filter((p) => p.id === first);
+	return [...lead, ...PRESETS.filter((p) => p.id !== first)];
+}
 
 function withTag(tags: Tag[], tag: Tag): Tag[] {
 	return tags.includes(tag) ? tags : [...tags, tag];
@@ -352,7 +378,11 @@ export function chipsFor(f: Filters): Chip[] {
 	if (f.maxEle != null) chips.push({ key: 'maxEle', label: `sotto i ${f.maxEle} m` });
 	for (const d of f.difficulties) chips.push({ key: `diff:${d}`, label: d });
 	for (const t of f.types) chips.push({ key: `type:${t}`, label: TYPE_LABEL[t] });
-	for (const t of f.tags) chips.push({ key: `tag:${t}`, label: TAG_LABEL[t] });
+	for (const t of f.tags)
+		chips.push({
+			key: `tag:${t}`,
+			label: t in TAG_LABEL ? TAG_LABEL[t as PlaceTag] : SEASON_LABEL[t as SeasonTag]
+		});
 	if (f.month != null) chips.push({ key: 'month', label: `adatto a ${MONTHS[f.month - 1]}` });
 	for (const s of f.sections) chips.push({ key: `sez:${s}`, label: s });
 	if (f.futureOnly) chips.push({ key: 'futureOnly', label: 'solo in programma' });

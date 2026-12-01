@@ -95,6 +95,8 @@ export interface TrailOnRoute {
 
 export interface ItineraryDoc {
 	/** affidabilità della traccia 0-100 (ADR 0015) */
+	/** titolo della locandina, quando quello della scheda è stato reso più chiaro (ADR 0016) */
+	source_title?: string;
 	reliability?: number;
 	schema: number;
 	/** itinerario (fixture) o attività CAI dell'archivio (build/activities.py) */

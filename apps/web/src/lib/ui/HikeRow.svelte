@@ -1,6 +1,6 @@
 <script lang="ts">
-	// Riga dell'elenco (Scopri e Mappa): forma del giro, titolo, gruppo e tipo, numeri chiave,
-	// difficoltà, affidabilità, fonte e data. Sostituisce la vecchia ResultCard (ADR 0015).
+	// Riga dell'elenco (Scopri e Mappa): forma del giro, titolo, zona e tipo, numeri chiave,
+	// difficoltà, affidabilità e quota massima (ADR 0015, 0016: niente sezione né data).
 	import Icon from './Icon.svelte';
 	import DiffPill from './DiffPill.svelte';
 	import RouteShape from './RouteShape.svelte';
@@ -27,17 +27,6 @@
 		traversata: 'traversata',
 		andata_ritorno: 'andata e ritorno'
 	};
-	const source = $derived(item.src.split(',')[0]);
-	const when = $derived(
-		item.date
-			? new Date(item.date + 'T12:00:00').toLocaleDateString('it-IT', {
-					weekday: item.fut ? 'short' : undefined,
-					day: 'numeric',
-					month: 'short',
-					year: item.fut ? undefined : 'numeric'
-				})
-			: ''
-	);
 </script>
 
 <!-- href già risolto con resolve() da chi usa la riga -->
@@ -69,7 +58,7 @@
 		</span>
 		<span class="stats foot">
 			<Trust ok={item.ok} noTrack={item.nt} score={item.r ?? null} />
-			<span class="src">{source}{when ? ` · ${when}` : ''}</span>
+			{#if item.max}<span class="src">fino a {formatMeters(item.max)}</span>{/if}
 		</span>
 	</span>
 </a>

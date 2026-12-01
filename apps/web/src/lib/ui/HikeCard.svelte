@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Scheda grande per i caroselli di «Scopri»: forma del giro con la data della gita CAI.
+	// Scheda grande per i caroselli di «Scopri»: forma del giro con la quota massima.
 	import Icon from './Icon.svelte';
 	import DiffPill from './DiffPill.svelte';
 	import RouteShape from './RouteShape.svelte';
@@ -7,8 +7,6 @@
 	import type { ExploreItem } from '../search/explore';
 
 	let { item, href }: { item: ExploreItem; href: string } = $props();
-	const day = $derived(item.date ? new Date(item.date + 'T12:00:00') : null);
-	const source = $derived(item.src.split(',')[0]);
 </script>
 
 <!-- href già risolto con resolve() da chi usa la scheda -->
@@ -22,17 +20,13 @@
 			stroke={3}
 			dashed={!item.ok && (item.r ?? 0) < 80}
 		/>
-		{#if day}
-			<span class="date">
-				{day.toLocaleDateString('it-IT', { weekday: 'short' })}
-				<b>{day.getDate()}</b>
-				{day.toLocaleDateString('it-IT', { month: 'short' })}
-			</span>
+		{#if item.max}
+			<span class="date">fino a<b>{formatMeters(item.max).replace(' m', '')}</b>m</span>
 		{/if}
 	</span>
 	<span class="body">
 		<span class="title">{item.t}</span>
-		<span class="meta">{source}{item.sub ? ` · ${item.sub}` : ''}</span>
+		{#if item.sub}<span class="meta">{item.sub}</span>{/if}
 		<span class="stats">
 			<DiffPill code={item.d} />
 			{#if item.km}<span><Icon name="distanza" size={14} />{formatKm(item.km)}</span>{/if}

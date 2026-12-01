@@ -304,9 +304,7 @@
 
 <article class="pagina scheda">
 	<p class="tipo">
-		{[isActivity ? 'Attività CAI' : 'Itinerario', TYPE_LABEL[doc.type] ?? doc.type, doc.group]
-			.filter(Boolean)
-			.join(' · ')}
+		{[TYPE_LABEL[doc.type] ?? doc.type, doc.group].filter(Boolean).join(' · ') || 'Escursione'}
 	</p>
 	<h1>{doc.title}</h1>
 	<div class="tags">
@@ -372,14 +370,13 @@
 
 	<section class="attivita">
 		<h2>
-			{isActivity
-				? doc.activity.future
-					? 'Gita in programma'
-					: 'Gita della sezione'
-				: 'Gita in calendario'}
+			{isActivity && doc.activity.future ? 'Gita in programma' : 'Da dove viene'}
 		</h2>
 		<p>
-			<strong>{formatDate(doc.activity.date)}</strong> · {doc.activity.organizers.join(', ')}
+			Proposta da {doc.activity.organizers.join(', ')} per il
+			<strong>{formatDate(doc.activity.date)}</strong>{doc.source_title
+				? `, con il titolo «${doc.source_title}»`
+				: ''}.
 		</p>
 		<p>
 			Partenza: {[

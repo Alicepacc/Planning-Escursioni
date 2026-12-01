@@ -64,3 +64,18 @@ def test_stagione_senza_quota_dal_mese_della_gita():
     assert season(None, "E", "2026-07-26") == [6, 7, 8]
     assert season(None, "E", "2026-01-10") == [12, 1, 2]
     assert season(None, None) == list(range(1, 13))
+
+
+def test_attivita_stagionali():
+    from cordata_ingest.build.explore import seasonal_tags
+
+    summer = [6, 7, 8, 9, 10]
+    assert seasonal_tags("Ciaspolata al rifugio", "EAI", [12, 1, 2, 3], None) == {"ciaspole"}
+    assert "ciaspole" in seasonal_tags("Uscita con le racchette da neve", "E", summer, None)
+    # bosco tra 900 e 2300 m per almeno un terzo della traccia, percorribile a ottobre
+    assert "foliage" in seasonal_tags("Malga Flavona", "E", summer, (0.5, 0.0))
+    assert "foliage" not in seasonal_tags("Malga Flavona", "E", [7, 8, 9], (0.5, 0.0))
+    assert "foliage" in seasonal_tags("Tra i larici della Val di Fumo", "E", [7, 8, 9], None)
+    # prati d'alta quota a giugno o luglio
+    assert "fioriture" in seasonal_tags("Alpe di Siusi", "T", summer, (0.0, 0.4))
+    assert "fioriture" not in seasonal_tags("Cima", "EE", [7, 8, 9], (0.0, 0.05))

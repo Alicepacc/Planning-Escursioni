@@ -41,6 +41,7 @@ from .documents import (
     stages,
     trails_along,
 )
+from .quality import clear_title, is_generic_start, split_stages, stages_off_route, start_place
 
 KIND_LABEL = {"anello": "Anello", "traversata": "Traversata", "andata_ritorno": "Andata e ritorno"}
 WINTER_MONTHS = {12, 1, 2, 3}
@@ -88,6 +89,50 @@ def summary(act: dict[str, Any], computed: dict[str, Any], verified: bool = True
     if seen:
         text += ": " + ", ".join(seen[:6]) + ("…" if len(seen) > 6 else "")
     return text + "."
+
+
+def better_start(conn: Any, act: dict[str, Any], track: dict[str, Any], reviewed: bool) -> dict:
+    """ADR 0016: la partenza prende il nome del luogo vicino all'inizio della traccia. Per le
+    schede rivedute a mano solo se quella della locandina è una parola generica («Pian»)."""
+    coords = track.get("coords") or []
+    current = (act.get("partenza") or {}).get("nome")
+    if len(coords) < 2 or (reviewed and not is_generic_start(current)):
+        return act
+    place = start_place(conn, coords[0][0], coords[0][1])
+    if not place or (
+        current and (place.lower() in current.lower() or current.lower() in place.lower())
+    ):
+        return act
+    return {**act, "partenza": {**(act.get("partenza") or {}), "nome": place, "quota_m": None}}
+
+
+def finish(
+    doc: dict[str, Any], act: dict[str, Any], track: dict[str, Any], review: list[dict[str, Any]]
+) -> dict[str, Any] | None:
+    """ADR 0016: tappe sulla traccia e titolo chiaro. None se la traccia non segue la
+    locandina (metà delle tappe lontane): l'escursione va nell'elenco di revisione."""
+    if stages_off_route(doc["stages"]):
+        review.append(
+            {
+                "id": doc["id"],
+                "titolo": doc["title"],
+                "tappe_lontane": split_stages(doc["stages"])[1],
+                "fonte": (doc.get("activity") or {}).get("source_url"),
+            }
+        )
+        return None
+    kept, far = split_stages(doc["stages"])
+    if far:
+        doc["stages"] = kept
+        points = [p for p in act.get("punti_chiave") or [] if p.get("nome") not in far]
+        doc["summary"] = summary(
+            {**act, "punti_chiave": points}, doc["computed"], track["status"] == "auto_ok"
+        )
+    title, changed = clear_title(doc)
+    if changed:
+        doc["source_title"] = doc["title"]
+        doc["title"] = title
+    return doc
 
 
 def equipment(act: dict[str, Any], max_ele: float) -> list[str]:
@@ -327,6 +372,7 @@ def build_activities(conn: psycopg.Connection, dem, out_dir: Path) -> dict[str, 
     manifest = json.loads((data_dir() / "activities" / "raw" / "manifest.json").read_text("utf-8"))
     docs: list[dict[str, Any]] = []
     skipped = {"revisionate": 0, "catalogo": 0}
+    review: list[dict[str, Any]] = []
     coords: dict[str, list] = {}
     statuses: dict[str, str] = {}
     for path in sorted(p for d in reviewed_dirs if d.exists() for p in d.glob("*.yaml")):
@@ -342,7 +388,11 @@ def build_activities(conn: psycopg.Connection, dem, out_dir: Path) -> dict[str, 
         if reliability["punteggio"] < THRESHOLD or not in_area(track.get("coords")):
             skipped["revisionate"] += 1
             continue
-        doc = activity_document(activity_id, act, track, url, conn, dem)
+        act = better_start(conn, act, track, reviewed=True)
+        doc = finish(activity_document(activity_id, act, track, url, conn, dem), act, track, review)
+        if doc is None:
+            skipped["tappe_lontane"] = skipped.get("tappe_lontane", 0) + 1
+            continue
         doc["reliability"] = reliability["punteggio"]
         doc["_section"] = act.get("sezione")
         docs.append(doc)
@@ -366,8 +416,13 @@ def build_activities(conn: psycopg.Connection, dem, out_dir: Path) -> dict[str, 
         act = {k: v for k, v in rec["attivita"].items() if k != "punti_dal_testo"}
         act["sezione"] = rec["sezione"]
         act["zona"] = zone_for(conn, track["coords"])
+        act = better_start(conn, act, track, reviewed=False)
         doc = activity_document(rec["id"], act, track, rec["url"], conn, dem)
         if doc["id"] in seen:
+            continue
+        doc = finish(doc, act, track, review)
+        if doc is None:
+            skipped["tappe_lontane"] = skipped.get("tappe_lontane", 0) + 1
             continue
         seen.add(doc["id"])
         doc["reliability"] = rec["affidabilita"]["punteggio"]
@@ -402,10 +457,16 @@ def build_activities(conn: psycopg.Connection, dem, out_dir: Path) -> dict[str, 
     stale = [p for p in out_dir.glob("*.json") if p.name not in keep]
     for p in stale:
         p.unlink()
+    # ADR 0016: escursioni con metà delle tappe lontane dalla traccia (elenco privato)
+    (data_dir() / "activities" / "revisione-tappe.json").write_text(
+        json.dumps(review, ensure_ascii=False, indent=1), encoding="utf-8"
+    )
     return {
         "attivita": len(index),
         "dal_catalogo": skipped["catalogo"],
         "revisionate_escluse": skipped["revisionate"],
+        "fuori_zona": skipped.get("fuori_zona", 0),
+        "tappe_lontane": skipped.get("tappe_lontane", 0),
         "rimosse": len(stale),
         **dedup,
     }
