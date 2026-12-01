@@ -71,7 +71,14 @@ DATE_TAIL = re.compile(r"\s*[-–(]?\s*\d{1,2}[./]\d{1,2}[./]\d{2,4}\)?\s*$")
 # quote tra parentesi ovunque nel titolo, anche senza la parentesi di chiusura
 ELE_PAREN = re.compile(r"\s*\(\s*(?:m\.?\s*)?\d[\d.]*\s*m\.?\s*(?:\)|$)", re.IGNORECASE)
 # parole di servizio: il titolo è una riga del modulo, non il nome di una gita
-SERVICE = re.compile(r"(?i)posti disponibili|organizza\s*:|iscrizion|quota di partecipazione")
+SERVICE = re.compile(
+    r"(?i)posti disponibili|organizza\s*:|iscrizion|quota di partecipazione|ora di partenza|"
+    r"^ritrovo\b|^sez(?:\.|ione)\s|^commissione\b"
+)
+# sigle che restano maiuscole; le altre parole corte in maiuscolo («VAL», «COL») no
+ACRONYMS = {"CAI", "SAT", "AVS", "DAV", "EE", "EEA", "EAI", "II", "III", "IV", "VI", "XX"}
+PROVINCE = re.compile(r"\s*\((?:TN|BZ|BL|VI|TV|VR|BS|SO|UD|PN)\)", re.IGNORECASE)
+ELE_INSIDE = re.compile(r"\s+m\.?t?\.?\s?\d\.?\d{3}\b", re.IGNORECASE)
 EVENT_PREFIX = re.compile(
     r"(?i)^(?:gita|uscita|escursione|escursioni|alpinismo giovanile)"
     r"(?:\s+(?:sociale|giovanile|intersezionale|sezionale|estiva|invernale|notturna|"
@@ -116,6 +123,18 @@ SMALL = {
     "la",
     "le",
 }
+
+
+# il titolo nomina una zona fuori da Alto Adige, Trentino e Bellunese: se la traccia è nella
+# zona, è stata ricostruita su un omonimo (Palcoda in Val Tramontina → «Tamar» in Cadore)
+OUTSIDE_ZONE = re.compile(
+    r"(?i)friulan|friuli|carnic|carnia|pordenon|udine|tramontin|lombard|bresciano|valtellin|"
+    r"bergamasc|lessinia|asiago|grappa|euganei|berici|cansiglio|pasubio"
+)
+
+
+def names_outside_zone(title: str) -> bool:
+    return bool(OUTSIDE_ZONE.search(title))
 
 
 def split_stages(stages: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[str]]:
@@ -165,15 +184,18 @@ def _case(word: str, first: bool) -> str:
         return word
     if not first and word.lower() in SMALL:
         return word.lower()
-    if len(word) > 3 and not re.fullmatch(r"[IVXLC]+", word):
-        return word.capitalize()
-    return word
+    letters = re.sub(r"[^A-Za-zÀ-ÿ]", "", word)
+    if letters in ACRONYMS or re.fullmatch(r"[IVXLC]+", letters or "-"):
+        return word
+    return word.capitalize()
 
 
 def _tidy(title: str) -> str:
     t = re.sub(r"[\u200b\u200c\u200d\u2060\ufeff]", "", title).strip()
     t = DATE_TAIL.sub("", t)
-    t = ELE_GARBAGE.sub("", ELE_PAREN.sub("", t)).strip(" –-:,")
+    t = PROVINCE.sub("", t)
+    t = ELE_INSIDE.sub("", ELE_GARBAGE.sub("", ELE_PAREN.sub("", t))).strip(" –-:,")
+    t = re.sub(r"^(?:Su|Sul|Sulla)\s+(?=[A-ZÀ-Ý])", "", t)  # «Su Anticima Monte Pelf»
     t = " ".join(_case(w, i == 0) for i, w in enumerate(t.split()))
     return t[:1].upper() + t[1:]
 
@@ -227,6 +249,12 @@ def route_title(doc: dict[str, Any]) -> str | None:
     return f"{top} da {start}" + (", ad anello" if loop else "")
 
 
+def _shares_name(a: str, b: str) -> bool:
+    """Vero se i due nomi hanno in comune una parola significativa («Montegal»)."""
+    words = lambda s: {w.lower() for w in re.findall(r"[A-Za-zÀ-ÿ]{4,}", s)}  # noqa: E731
+    return bool(words(a) & words(b))
+
+
 def clear_title(doc: dict[str, Any]) -> tuple[str, bool]:
     """Titolo chiaro per la scheda e se è diverso da quello della locandina.
 
@@ -245,6 +273,6 @@ def clear_title(doc: dict[str, Any]) -> tuple[str, bool]:
         full = next((n for n in stage_names if t.lower() in n.lower() and n != t), None)
         if full and KIND_WORD.search(full):
             t = full
-        elif start and not is_generic_start(start) and start.lower() not in t.lower():
+        elif start and not is_generic_start(start) and not _shares_name(start, t):
             t = f"{t} da {start}"
     return t, t != original

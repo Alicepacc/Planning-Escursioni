@@ -3,6 +3,7 @@
 from cordata_ingest.build.quality import (
     clear_title,
     is_generic_start,
+    names_outside_zone,
     split_stages,
     stages_off_route,
 )
@@ -46,6 +47,15 @@ def test_titoli_da_evento_si_ripuliscono():
         "Alla Scoperta dell'Uomo di Mondeval"
     )
     assert clear_title(doc("\u200bBECCO di Filadonna\u200b"))[0] == "Becco di Filadonna"
+    assert clear_title(doc("Ciaspolata in VAL VENEGIA"))[0] == "Ciaspolata in Val Venegia"
+    assert clear_title(doc("Su Anticima Monte PELF mt.2450 (gruppo Schiara)"))[0] == (
+        "Anticima Monte Pelf (gruppo Schiara)"
+    )
+    assert clear_title(doc("Malga Doch, Vanoi (TN)"))[0] == "Malga Doch, Vanoi"
+    # la partenza non si aggiunge se ripete il nome
+    assert clear_title(doc("Montegal - Valmorel", ROUTE, "Malga Montegal"))[0] == (
+        "Montegal - Valmorel"
+    )
 
 
 def test_titoli_vaghi_dal_percorso():
@@ -56,6 +66,8 @@ def test_titoli_vaghi_dal_percorso():
         "Marronata sezionale",
         "Organizza: Posti disponibili: 45",
         "Gruppo Sci e Ciaspe I Neveganti",
+        "Sez. di Verona COMMISSIONE ESCURSIONISMO",
+        "Ora di partenza",
     ):
         title, changed = clear_title(doc(vague, ROUTE, "Casera Palughet"))
         assert changed and title == "Monte Zervoi da Casera Palughet", vague
@@ -82,3 +94,9 @@ def test_tappe_lontane_dalla_traccia():
 def test_partenza_generica():
     assert is_generic_start("Pian") and is_generic_start("Parcheggio") and is_generic_start(None)
     assert not is_generic_start("Passo Gardena") and not is_generic_start("Casera Palughet")
+
+
+def test_titolo_fuori_zona():
+    assert names_outside_zone("I borghi abbandonati di Palcoda e Tamar, Prealpi Friulane")
+    assert names_outside_zone("Gita sociale sull'Altopiano di Asiago")
+    assert not names_outside_zone("Rifugio Puez da Passo Gardena")

@@ -41,7 +41,14 @@ from .documents import (
     stages,
     trails_along,
 )
-from .quality import clear_title, is_generic_start, split_stages, stages_off_route, start_place
+from .quality import (
+    clear_title,
+    is_generic_start,
+    names_outside_zone,
+    split_stages,
+    stages_off_route,
+    start_place,
+)
 
 KIND_LABEL = {"anello": "Anello", "traversata": "Traversata", "andata_ritorno": "Andata e ritorno"}
 WINTER_MONTHS = {12, 1, 2, 3}
@@ -111,7 +118,7 @@ def finish(
 ) -> dict[str, Any] | None:
     """ADR 0016: tappe sulla traccia e titolo chiaro. None se la traccia non segue la
     locandina (metà delle tappe lontane): l'escursione va nell'elenco di revisione."""
-    if stages_off_route(doc["stages"]):
+    if stages_off_route(doc["stages"]) or names_outside_zone(doc["title"]):
         review.append(
             {
                 "id": doc["id"],
