@@ -381,7 +381,10 @@ def propose(conn: Any, dem: Any, key: str, items: list[dict[str, Any]], names: d
     declared_diff = diffs[0][0] if diffs else None
     eles = [e["quota"] for e in items if e.get("quota")]
     ele_dev = best["computed"]["max_ele_m"] - statistics.median(eles) if eles else None
-    s = proposed_score(best["dev"], ele_dev, difficulty_match(declared_diff, scales), len(docs))
+    # conferme: libretti diversi (sezione e anno), non i file: alcune sezioni caricano lo stesso
+    # libretto più volte
+    confirmations = len({(e.get("sezione"), e.get("anno")) for e in items})
+    s = proposed_score(best["dev"], ele_dev, difficulty_match(declared_diff, scales), confirmations)
     start = {**best["start"], "name": _start_name(conn, best["start"])}
     record.update(
         {
@@ -392,6 +395,7 @@ def propose(conn: Any, dem: Any, key: str, items: list[dict[str, Any]], names: d
             "calcolato": best["computed"],
             "scarto_salita": round(best["dev"], 3),
             "affidabilita": s,
+            "conferme": confirmations,
             "esito": "pubblicabile" if s["punteggio"] >= 80 else f"sotto soglia ({s['punteggio']})",
         }
     )
