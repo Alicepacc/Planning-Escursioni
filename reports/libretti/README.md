@@ -1,6 +1,6 @@
 # Percorsi proposti dai libretti delle sezioni (ADR 0017)
 
-Data: 01/12/2026. Decisioni: [ADR 0017](../../docs/decisions/0017-scheda-percorso-e-libretti.md).
+Data: 01/12/2026, aggiornato il 02/12/2026. Decisioni: [ADR 0017](../../docs/decisions/0017-scheda-percorso-e-libretti.md).
 
 I libretti annuali delle sezioni dicono **dove** le sezioni vanno, ma una voce è una riga
 (data, meta, a volte dislivello e difficoltà): troppo poco per ricostruire la traccia della
@@ -26,14 +26,20 @@ proposto** sui sentieri del catasto e lo controlla con i dati dei libretti.
 
 | Esito | Mete |
 |---|---|
-| Pubblicabili (da 80) | 64 |
-| Sotto soglia | 66 |
+| Pubblicabili (da 80) | 61 |
+| Sotto soglia | 69 |
 | Nessun percorso possibile | 32 |
 | Senza dislivello nei libretti | 361 |
 
-Nell'app: **58 percorsi proposti** (6 cadono fuori zona); con le altre, **247 escursioni**
-(229 nell'elenco, i doppioni dello stesso giro sono uniti e la traccia di una locandina resta
+Nell'app: **56 percorsi proposti** (5 cadono fuori zona); con le altre, **245 escursioni**
+(227 nell'elenco, i doppioni dello stesso giro sono uniti e la traccia di una locandina resta
 davanti al percorso proposto).
+
+Il numero di libretti che propongono una meta conta i libretti diversi (sezione e anno), non i
+file: alcune sezioni hanno caricato lo stesso libretto più volte (Appiano 2025 tre volte, Asiago
+2024 due). Contando i file, tre mete superavano 80 senza averne diritto (Casera Girolda,
+Monte Cornor, Forcella Pianezze). L'elenco dei 100 libretti usati, con il link agli originali, è
+in [`libretti-usati.md`](libretti-usati.md).
 
 ## Controllo a campione
 

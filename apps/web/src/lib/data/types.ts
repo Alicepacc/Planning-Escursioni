@@ -81,6 +81,59 @@ export interface Stage {
 	cai_min: number;
 	offset_m: number;
 	osm?: string;
+	/** arrivo del ritorno aggiunto da Cordata: di nuovo alla partenza (ADR 0018) */
+	ritorno?: boolean;
+}
+
+/** Sentiero del ritorno ad anello, dalle vie OSM percorse (ADR 0018). */
+export interface ReturnTrail {
+	ref: string;
+	name: string;
+	/** rete OSM: lwn sentiero locale, rwn/nwn/iwn alte vie e cammini */
+	network: string | null;
+	/** difficoltà CAI, solo per i sentieri locali */
+	cai: CaiScale | null;
+	km: number;
+	/** nel catasto CAI validato (OSM2CAI, stato di accatastamento 3 o 4) */
+	catasto: boolean;
+	/** stato di percorribilità nel catasto, se c'è */
+	stato: string | null;
+}
+
+/** Ritorno alla partenza di una traversata (ADR 0018). */
+export interface ReturnInfo {
+	/** null: nessun ritorno a piedi ragionevole, resta una traversata */
+	kind: 'anello' | 'stessa_via' | null;
+	poster_type: string | null;
+	/** la locandina descrive un giro che la traccia non chiude */
+	poster_loop: boolean;
+	end_name: string;
+	gap_m: number;
+	/** la traversata come l'ha fatta la sezione (per il confronto con la locandina) */
+	outbound: {
+		distance_km: number;
+		ascent_m: number;
+		descent_m: number;
+		max_ele_m: number;
+		cai_forward_min: number;
+	};
+	/** perché non un anello (o non un ritorno a piedi) */
+	scartati: string[];
+	/** il giro si chiude col tratto mancante, come nei numeri della locandina */
+	closing?: boolean;
+	trails?: ReturnTrail[];
+	km?: {
+		totale: number;
+		segnato?: number;
+		sentiero?: number;
+		sterrata?: number;
+		asfalto?: number;
+		strada_trafficata?: number;
+	};
+	sac_max?: string;
+	/** indice di `line` e metri del profilo da cui comincia il ritorno */
+	from_index?: number;
+	from_m?: number;
 }
 
 export interface TrailOnRoute {
@@ -108,6 +161,8 @@ export interface ItineraryDoc {
 		salita_andata?: number;
 	};
 	source_title?: string;
+	/** ritorno alla partenza di una traversata (ADR 0018) */
+	return?: ReturnInfo;
 	reliability?: number;
 	schema: number;
 	/** itinerario (fixture) o attività CAI dell'archivio (build/activities.py) */

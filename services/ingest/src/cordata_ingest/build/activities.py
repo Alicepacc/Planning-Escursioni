@@ -32,6 +32,7 @@ from ..config import data_dir, repo_root
 from ..difficulty import normalize_cai
 from ..geo.area import in_area
 from ..geo.profile import compute_profile
+from ..geo.track import haversine_m
 from .documents import (
     DEFAULT_PARAMS,
     SCHEMA_VERSION,
@@ -49,6 +50,7 @@ from .quality import (
     stages_off_route,
     start_place,
 )
+from .returns import add_return
 
 KIND_LABEL = {"anello": "Anello", "traversata": "Traversata", "andata_ritorno": "Andata e ritorno"}
 WINTER_MONTHS = {12, 1, 2, 3}
@@ -98,6 +100,9 @@ def summary(act: dict[str, Any], computed: dict[str, Any], verified: bool = True
     return text + "."
 
 
+START_POINT_M = 500.0
+
+
 def better_start(conn: Any, act: dict[str, Any], track: dict[str, Any], reviewed: bool) -> dict:
     """ADR 0016: la partenza prende il nome del luogo vicino all'inizio della traccia. Per le
     schede rivedute a mano solo se quella della locandina è una parola generica («Pian»)."""
@@ -106,8 +111,25 @@ def better_start(conn: Any, act: dict[str, Any], track: dict[str, Any], reviewed
     if len(coords) < 2 or (reviewed and not is_generic_start(current)):
         return act
     place = start_place(conn, coords[0][0], coords[0][1])
+    generic = is_generic_start(current)
+    if not place and generic:
+        # «Passo», «Rifugio»: il primo punto della locandina, se è alla partenza della traccia
+        first = next((p for p in track.get("points") or [] if p.get("lon") is not None), None)
+        if (
+            first
+            and not is_generic_start(first.get("nome"))
+            and haversine_m((first["lon"], first["lat"]), coords[0][:2]) <= START_POINT_M
+        ):
+            # il nome del luogo trovato sulla carta: quello della locandina può avere refusi
+            place = re.sub(
+                r"(?<=\s)(Dei|Del|Della|Delle|Dello|Degli|Di|Da|Al|Alla|Alle)(?=\s)",
+                lambda m: m.group(1).lower(),
+                first.get("trovato") or first["nome"],
+            )
     if not place or (
-        current and (place.lower() in current.lower() or current.lower() in place.lower())
+        current
+        and not generic
+        and (place.lower() in current.lower() or current.lower() in place.lower())
     ):
         return act
     return {**act, "partenza": {**(act.get("partenza") or {}), "nome": place, "quota_m": None}}
@@ -545,6 +567,13 @@ def build_activities(conn: psycopg.Connection, dem, out_dir: Path) -> dict[str, 
         skipped["proposte"] = skipped.get("proposte", 0) + 1
     # la deduplica confronta le tracce: le attività senza linea restano a sé
     dedup = link_duplicates([d for d in docs if d["line"]], coords)
+    # ADR 0018: alle traversate il ritorno alla partenza (anello o stessa via), dopo la
+    # deduplica, che confronta le tracce delle sezioni
+    returns: dict[str, int] = {}
+    for doc in docs:
+        kind = add_return(doc, conn, dem, data_dir() / "activities" / "ritorni")
+        if kind:
+            returns[kind] = returns.get(kind, 0) + 1
     index = []
     for doc in docs:
         section = doc.pop("_section")
@@ -582,4 +611,5 @@ def build_activities(conn: psycopg.Connection, dem, out_dir: Path) -> dict[str, 
         "tappe_lontane": skipped.get("tappe_lontane", 0),
         "rimosse": len(stale),
         **dedup,
+        "ritorni": returns,
     }

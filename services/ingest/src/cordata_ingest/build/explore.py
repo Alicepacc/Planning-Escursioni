@@ -245,8 +245,14 @@ def _itinerary_items(folder: Path, kind: str) -> list[dict[str, Any]]:
         verification = doc.get("verification") or {}
         # i percorsi proposti (ADR 0017) sono calcolati da Cordata: i loro numeri valgono
         verified = verification.get("status", "auto_ok") in ("auto_ok", "proposta")
+        # ADR 0018: con il ritorno aggiunto i numeri sono del giro intero, calcolati; quelli
+        # della locandina sono della sola traversata
+        trust = verified
+        if (doc.get("return") or {}).get("kind"):
+            d = {**d, "distance_km": None, "ascent_m": None, "descent_m": None, "duration": None}
+            trust = True
 
-        def pick(declared: Any, computed: Any, digits: int = 0, ok: bool = verified) -> Any:
+        def pick(declared: Any, computed: Any, digits: int = 0, ok: bool = trust) -> Any:
             value = declared if declared is not None else (computed if ok else None)
             return None if value is None else round(float(value), digits or None)
 
@@ -276,7 +282,7 @@ def _itinerary_items(folder: Path, kind: str) -> list[dict[str, Any]]:
                 # partenza: inizio della traccia o, senza traccia (ADR 0013), il primo punto trovato
                 "s": [round(x, 5) for x in doc["line"][0]] if doc["line"] else _start(doc),
                 "b": doc["bbox"],
-                "p": mini_profile(doc["profile"]["points"]) if verified else [],
+                "p": mini_profile(doc["profile"]["points"]) if trust else [],
                 "ln": silhouette(doc["line"]) if doc["line"] else [],
                 "ok": verified and not doc.get("proposed"),
                 **({"r": doc["reliability"]} if doc.get("reliability") is not None else {}),

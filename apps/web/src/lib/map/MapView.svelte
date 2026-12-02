@@ -30,6 +30,8 @@
 		lineColor?: string;
 		/** traccia tratteggiata: ricostruzione non ancora verificata */
 		lineDashed?: boolean;
+		/** indice di `line` da cui comincia il ritorno aggiunto da Cordata (ADR 0018) */
+		returnFrom?: number | null;
 		cursor?: [number, number] | null;
 		/** posizione dell'utente (vista percorso, ADR 0017) */
 		me?: [number, number] | null;
@@ -57,6 +59,7 @@
 		line,
 		lineColor = '#c0392b',
 		lineDashed = false,
+		returnFrom = null,
 		cursor = null,
 		me = null,
 		stages = [],
@@ -171,7 +174,29 @@
 			);
 			map.on('load', () => {
 				if (!map) return;
-				map.addSource('percorso', { type: 'geojson', data: lineGeoJSON(line) });
+				map.addSource('percorso', { type: 'geojson', data: lineGeoJSON(outbound(line)) });
+				map.addSource('ritorno', { type: 'geojson', data: lineGeoJSON(backPart(line)) });
+				map.addLayer(
+					{
+						id: 'ritorno-alone',
+						type: 'line',
+						source: 'ritorno',
+						layout: { 'line-cap': 'round', 'line-join': 'round' },
+						paint: { 'line-color': '#ffffff', 'line-width': 7, 'line-opacity': 0.9 }
+					},
+					'sentieri-numeri'
+				);
+				map.addLayer(
+					{
+						id: 'ritorno',
+						type: 'line',
+						source: 'ritorno',
+						// il ritorno aggiunto da Cordata: più sottile e a puntini
+						layout: { 'line-cap': 'butt', 'line-join': 'round' },
+						paint: { 'line-color': lineColor, 'line-width': 4, 'line-dasharray': [1, 1.2] }
+					},
+					'sentieri-numeri'
+				);
 				map.addLayer(
 					{
 						id: 'percorso-alone',
@@ -277,10 +302,19 @@
 		if (ready && map && focus) map.fitBounds(focus, { padding, maxZoom: 14, duration: 600 });
 	});
 
-	// traccia evidenziata
+	// traccia evidenziata: andata e, se c'è, il ritorno aggiunto
+	function outbound(coords: [number, number][] | undefined) {
+		return coords && returnFrom != null ? coords.slice(0, returnFrom + 1) : coords;
+	}
+	function backPart(coords: [number, number][] | undefined) {
+		return coords && returnFrom != null ? coords.slice(returnFrom) : undefined;
+	}
 	$effect(() => {
-		const data = lineGeoJSON(line);
-		if (ready && map) (map.getSource('percorso') as GeoJSONSource | undefined)?.setData(data);
+		const data = lineGeoJSON(outbound(line));
+		const back = lineGeoJSON(backPart(line));
+		if (!ready || !map) return;
+		(map.getSource('percorso') as GeoJSONSource | undefined)?.setData(data);
+		(map.getSource('ritorno') as GeoJSONSource | undefined)?.setData(back);
 	});
 
 	// marker che segue il profilo altimetrico

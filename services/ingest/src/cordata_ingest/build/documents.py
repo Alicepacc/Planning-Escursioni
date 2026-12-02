@@ -216,7 +216,8 @@ hits AS (
            )::geography) AS len,
            ST_LineLocatePoint(route.g, ST_ClosestPoint(tw.geom, route.g)) AS pos
     FROM route
-    JOIN trail_ways tw ON ST_DWithin(tw.geom::geography, route.g::geography, 8)
+    JOIN trail_ways tw ON tw.geom && ST_Expand(route.g, 0.0002)
+         AND ST_DWithin(tw.geom::geography, route.g::geography, 8)
     JOIN trails t ON t.relation_id = ANY (tw.relation_ids)
 )
 SELECT relation_id, osm2cai_id, ref, name, cai_scale, network, sum(len) AS len, min(pos) AS pos

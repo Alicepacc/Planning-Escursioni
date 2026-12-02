@@ -55,21 +55,38 @@
 	const d = $derived(doc.declared);
 	const c = $derived(doc.computed);
 
+	// ritorno alla partenza di una traversata (ADR 0018): con il ritorno aggiunto i numeri sono
+	// del giro intero, calcolati; quelli della locandina valgono per la sola traversata
+	const ret = $derived(doc.return);
+	const withReturn = $derived(!!ret?.kind);
+	const startName = $derived(doc.start.nome || doc.stages[0]?.name || 'la partenza');
+
 	// metriche: dichiarate se ci sono, altrimenti calcolate (e lo si dice)
 	// con una traccia non verificata i valori calcolati potrebbero essere falsi: solo i dichiarati
-	const fromTrack = <T,>(value: T): T | null => (verified ? value : null);
-	const minutes = $derived(hmToMinutes(d.duration) ?? fromTrack(Math.round(c.cai_forward_min)));
-	const km = $derived(d.distance_km ?? fromTrack(c.distance_km));
-	const up = $derived(d.ascent_m ?? fromTrack(c.ascent_m));
-	const down = $derived(d.descent_m ?? fromTrack(c.descent_m));
+	const fromTrack = <T,>(value: T): T | null => (verified || withReturn ? value : null);
+	const dd = $derived(
+		withReturn ? { ...d, duration: null, distance_km: null, ascent_m: null, descent_m: null } : d
+	);
+	const minutes = $derived(hmToMinutes(dd.duration) ?? fromTrack(Math.round(c.cai_forward_min)));
+	const km = $derived(dd.distance_km ?? fromTrack(c.distance_km));
+	const up = $derived(dd.ascent_m ?? fromTrack(c.ascent_m));
+	const down = $derived(dd.descent_m ?? fromTrack(c.descent_m));
 	const maxEle = $derived(d.max_ele_m ?? fromTrack(c.max_ele_m));
 	const computedFields = $derived(
 		[
-			d.duration == null && 'tempo',
-			d.distance_km == null && 'lunghezza',
-			d.ascent_m == null && 'salita',
-			d.descent_m == null && 'discesa'
+			dd.duration == null && 'tempo',
+			dd.distance_km == null && 'lunghezza',
+			dd.ascent_m == null && 'salita',
+			dd.descent_m == null && 'discesa'
 		].filter(Boolean) as string[]
+	);
+	// il confronto con la locandina si fa sulla traversata della sezione, senza il ritorno
+	const cmp = $derived(ret?.outbound ?? c);
+	// traversata della locandina, o traccia che arriva a una meta senza il ritorno
+	const outboundText = $derived(
+		ret
+			? `${ret.poster_type === 'traversata' ? 'La sezione ha fatto una traversata fino a' : 'La traccia della locandina arriva a'} ${ret.end_name || "l'ultima tappa"} (${formatKm(ret.outbound.distance_km)}, ${formatMeters(ret.outbound.ascent_m)} di salita)${ret.poster_type === 'traversata' ? '' : ' e non torna alla partenza'}`
+			: ''
 	);
 
 	const stageMarkers = $derived(
@@ -89,10 +106,19 @@
 			? stageMarkers.filter(
 					(m, i) => i === 0 || i < stageMarkers.length - 1 || m.name !== stageMarkers[0].name
 				)
-			: doc.type === 'anello' || doc.type === 'andata_ritorno'
+			: closesAtStart(stageMarkers)
 				? stageMarkers.slice(0, -1)
 				: stageMarkers
 	);
+
+	// l'ultimo punto è di nuovo la partenza (stesso nome o a meno di 200 m circa)
+	function closesAtStart(m: { name: string; lon: number; lat: number }[]): boolean {
+		if (m.length < 2) return false;
+		const [a, b] = [m[0], m[m.length - 1]];
+		return (
+			a.name === b.name || (Math.abs(a.lon - b.lon) < 0.0026 && Math.abs(a.lat - b.lat) < 0.0018)
+		);
+	}
 
 	const checks = $derived.by(() => {
 		const pct = (a: number, b: number) => ((a - b) / b) * 100;
@@ -108,27 +134,27 @@
 			rows.push({
 				label: 'Lunghezza',
 				declared: formatKm(d.distance_km),
-				computed: formatKm(c.distance_km),
-				delta: `${pct(c.distance_km, d.distance_km).toFixed(1)}%`,
-				ok: Math.abs(pct(c.distance_km, d.distance_km)) <= 10,
+				computed: formatKm(cmp.distance_km),
+				delta: `${pct(cmp.distance_km, d.distance_km).toFixed(1)}%`,
+				ok: Math.abs(pct(cmp.distance_km, d.distance_km)) <= 10,
 				rule: '±10%'
 			});
 		if (d.ascent_m != null)
 			rows.push({
 				label: 'Salita',
 				declared: formatMeters(d.ascent_m),
-				computed: formatMeters(c.ascent_m),
-				delta: `${pct(c.ascent_m, d.ascent_m).toFixed(1)}%`,
-				ok: Math.abs(pct(c.ascent_m, d.ascent_m)) <= 15,
+				computed: formatMeters(cmp.ascent_m),
+				delta: `${pct(cmp.ascent_m, d.ascent_m).toFixed(1)}%`,
+				ok: Math.abs(pct(cmp.ascent_m, d.ascent_m)) <= 15,
 				rule: '±15%'
 			});
 		if (d.max_ele_m != null)
 			rows.push({
 				label: 'Quota massima',
 				declared: formatMeters(d.max_ele_m),
-				computed: formatMeters(c.max_ele_m),
-				delta: `${Math.round(c.max_ele_m - d.max_ele_m)} m`,
-				ok: Math.abs(c.max_ele_m - d.max_ele_m) <= 50,
+				computed: formatMeters(cmp.max_ele_m),
+				delta: `${Math.round(cmp.max_ele_m - d.max_ele_m)} m`,
+				ok: Math.abs(cmp.max_ele_m - d.max_ele_m) <= 50,
 				rule: '±50 m'
 			});
 		return rows;
@@ -354,6 +380,7 @@
 		line={doc.line}
 		lineColor="#174ea6"
 		lineDashed={!verified}
+		returnFrom={withReturn ? (ret?.from_index ?? null) : null}
 		{cursor}
 		stages={visibleMarkers}
 		label="Mappa dell'itinerario"
@@ -408,6 +435,7 @@
 				line={doc.line}
 				lineColor="#174ea6"
 				lineDashed={!verified}
+				returnFrom={withReturn ? (ret?.from_index ?? null) : null}
 				{cursor}
 				{me}
 				stages={visibleMarkers}
@@ -489,20 +517,24 @@
 	</div>
 	<MetricsHeader
 		{minutes}
-		minutesNote={d.duration
+		minutesNote={dd.duration
 			? 'dichiarato dalla sezione'
-			: verified
-				? 'calcolato, senza soste'
+			: verified || withReturn
+				? withReturn
+					? 'giro intero, calcolato, senza soste'
+					: 'calcolato, senza soste'
 				: 'non dichiarato'}
 		difficulty={doc.difficulty.cai ?? doc.difficulty.raw}
 		{km}
 		{up}
 		{down}
-		source={verified
-			? `${isActivity ? 'Valori della locandina' : 'Valori dichiarati'}${
-					computedFields.length ? `; calcolati sulla traccia: ${computedFields.join(', ')}` : ''
-				}. Tempo netto sulla traccia (modello CAI): ${formatDuration(c.cai_forward_min)}; con soste (+20%) ${formatDuration(c.cai_forward_min * 1.2)}.`
-			: `Valori della locandina${computedFields.length ? `; non dichiarati: ${computedFields.join(', ')}` : ''}. Nessun valore calcolato: ${hasLine ? 'la traccia non è ancora verificata' : 'manca la traccia'}.`}
+		source={withReturn
+			? `Giro intero con il ritorno ${ret?.kind === 'anello' ? 'ad anello' : 'per la stessa via'}, calcolato sulla traccia. Tempo netto (modello CAI): ${formatDuration(c.cai_forward_min)}; con soste (+20%) ${formatDuration(c.cai_forward_min * 1.2)}.`
+			: verified
+				? `${isActivity ? 'Valori della locandina' : 'Valori dichiarati'}${
+						computedFields.length ? `; calcolati sulla traccia: ${computedFields.join(', ')}` : ''
+					}. Tempo netto sulla traccia (modello CAI): ${formatDuration(c.cai_forward_min)}; con soste (+20%) ${formatDuration(c.cai_forward_min * 1.2)}.`
+				: `Valori della locandina${computedFields.length ? `; non dichiarati: ${computedFields.join(', ')}` : ''}. Nessun valore calcolato: ${hasLine ? 'la traccia non è ancora verificata' : 'manca la traccia'}.`}
 	/>
 	{#if doc.summary}<p class="sintesi">{doc.summary}</p>{/if}
 
@@ -534,6 +566,91 @@
 		</details>
 	{/if}
 
+	{#if ret && withReturn}
+		<section class="ritorno">
+			<h2>Il ritorno</h2>
+			{#if ret.closing}
+				<p>
+					La traccia ricostruita si ferma a {ret.end_name || "l'ultima tappa"}, a {formatKm(
+						ret.gap_m / 1000
+					)} dalla partenza: il giro si chiude con <strong>{formatKm(ret.km?.totale ?? 0)}</strong>
+					sui sentieri fino a {startName}, come nei numeri della locandina.
+				</p>
+			{:else if ret.kind === 'anello'}
+				<p>
+					{outboundText}. Per tornare a {startName} senza una seconda auto ti proponiamo un
+					<strong>anello</strong>: si torna per altri sentieri, {formatKm(ret.km?.totale ?? 0)}.
+					Sulla mappa è la linea a puntini.
+				</p>
+			{:else}
+				<p>
+					{outboundText}. Per tornare a {startName} si rifà <strong>la stessa via</strong>: il giro
+					intero è un andata e ritorno. Sulla mappa il ritorno è la linea a puntini.
+				</p>
+				{#if ret.scartati.length}
+					<p class="nota">Niente anello: {ret.scartati.join('; ')}.</p>
+				{/if}
+			{/if}
+			{#if ret.kind === 'anello' && ret.trails?.length}
+				<ul class="sentieri">
+					{#each ret.trails as t, i (i)}
+						<li>
+							{#if t.cai}<DifficultyBadge code={t.cai} />{:else}<span></span>{/if}
+							<span
+								><strong>{t.ref}</strong>
+								{t.name}{#if t.catasto}<span class="catasto">&nbsp;· catasto CAI</span>{/if}</span
+							>
+							<span class="dati">{formatKm(t.km)}</span>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+			{#if ret.kind === 'anello' && ret.km}
+				<ul class="controlli">
+					<li>
+						{Math.round((100 * (ret.km.segnato ?? 0)) / Math.max(ret.km.totale, 0.01))}% su sentieri
+						segnati
+					</li>
+					<li>
+						{(ret.km.asfalto ?? 0) < 0.05
+							? 'niente asfalto'
+							: `${formatKm(ret.km.asfalto ?? 0)} su asfalto`}{(ret.km.strada_trafficata ?? 0) >=
+						0.05
+							? `, di cui ${formatKm(ret.km.strada_trafficata ?? 0)} su strade trafficate`
+							: ''}
+					</li>
+					<li>non più difficile dell'andata ({ret.sac_max} nella scala SAC dei sentieri OSM)</li>
+					<li>
+						nessun sentiero chiuso, abbandonato o vietato a piedi; nessun tratto poco visibile
+					</li>
+				</ul>
+				<p class="nota">
+					Ritorno calcolato da Cordata sui sentieri di OpenStreetMap e del catasto CAI: non è il
+					percorso della sezione. Controlla la carta e i cartelli sul posto.
+				</p>
+			{/if}
+		</section>
+	{:else if ret && !withReturn}
+		<details class="avviso" open>
+			{#if ret.poster_loop}
+				<summary>La traccia non chiude il giro della locandina</summary>
+				<p>
+					La locandina descrive un giro che torna alla partenza, ma la traccia ricostruita finisce a
+					{ret.end_name || "l'ultima tappa"}, a {formatKm(ret.gap_m / 1000)} da {startName}. Per il
+					ritorno fa fede la locandina originale.
+				</p>
+			{:else}
+				<summary>Traversata: serve un passaggio per tornare</summary>
+				<p>
+					Il percorso finisce a {ret.end_name || "l'arrivo"}, a {formatKm(ret.gap_m / 1000)} dalla partenza:
+					servono due auto o un mezzo pubblico. Un ritorno a piedi non va: {ret.scartati.join(
+						'; '
+					)}.
+				</p>
+			{/if}
+		</details>
+	{/if}
+
 	{#if doc.stages.length}
 		<section>
 			<h2>Tappe</h2>
@@ -541,7 +658,7 @@
 				{#each doc.stages as s, i (i)}
 					<li>
 						<span class="n">{i + 1}</span>
-						<span class="nome">{s.name}</span>
+						<span class="nome">{s.ritorno ? `Ritorno a ${s.name}` : s.name}</span>
 						<span class="dati"
 							>{formatMeters(s.ele_m)} · km {s.dist_km.toFixed(1).replace('.', ',')} · {formatDuration(
 								s.cai_min
@@ -1167,6 +1284,28 @@
 		gap: 0.5rem;
 		align-items: center;
 		min-height: 44px;
+	}
+	.catasto {
+		color: var(--muted);
+		font-size: 0.85rem;
+	}
+	.controlli {
+		list-style: none;
+		padding: 0;
+		margin: 0.75rem 0 0;
+		display: grid;
+		gap: 0.25rem;
+	}
+	.controlli li {
+		padding-left: 1.5rem;
+		position: relative;
+	}
+	.controlli li::before {
+		content: '✓';
+		position: absolute;
+		left: 0.2rem;
+		color: #2f7a4f;
+		font-weight: 700;
 	}
 	table {
 		width: 100%;

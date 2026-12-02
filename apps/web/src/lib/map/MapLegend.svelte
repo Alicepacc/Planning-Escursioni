@@ -77,6 +77,20 @@
 						traccia ricostruita, non ancora verificata
 					</li>
 					<li>
+						<svg width="28" height="10" aria-hidden="true"
+							><line
+								x1="2"
+								y1="5"
+								x2="26"
+								y2="5"
+								stroke={ESCURSIONE_COLOR}
+								stroke-width="3"
+								stroke-dasharray="3 3.5"
+							/></svg
+						>
+						ritorno aggiunto da Cordata a una traversata
+					</li>
+					<li>
 						<svg width="28" height="16" aria-hidden="true"
 							><circle cx="14" cy="8" r="7" fill="#1f2933" stroke="#fff" stroke-width="2" /><text
 								x="14"

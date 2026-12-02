@@ -43,6 +43,9 @@ START_KINDS_LAST = ("albergo", "ristoro")
 GENERIC_START = {
     "pian",
     "piano",
+    "passo",
+    "forcella",
+    "lago",
     "parcheggio",
     "piazzale",
     "chiesa",
