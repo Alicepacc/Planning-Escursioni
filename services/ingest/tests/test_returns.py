@@ -2,6 +2,7 @@
 
 from cordata_ingest.build.returns import (
     choose,
+    closed_by_numbers,
     matches_declared,
     path_problems,
     retrace_share,
@@ -90,9 +91,25 @@ def test_scelta_del_ritorno():
     close["total"] = {"distance_km": 12.2, "ascent_m": 780, "cai_forward_min": 290}
     got = choose(close, loop(), SAME, 2, False, {"distance_km": 12.0}, True)
     assert got == {"kind": "anello", "chiusura": True, "scartati": []}
+    # una «chiusura» lunga quanto l'andata è la stessa via
+    whole = {**close, "km": {**close["km"], "totale": 3.0}}
+    short = {"total": {"distance_km": 6.0, "ascent_m": 700, "cai_forward_min": 240}}
+    got = choose(whole, None, short, 2, False, {"distance_km": 12.0}, False)
+    assert got["kind"] == "stessa_via"
     # la locandina dice anello di 12 km: un anello di 10 km ma senza conferme non va
     other = loop(total={"distance_km": 20.0, "ascent_m": 1300, "cai_forward_min": 300})
     got = choose(None, other, SAME, 2, False, {"distance_km": 12.0}, True)
     assert got["kind"] is None and "non chiude" in got["scartati"][-1]
     # e un giro della locandina non diventa un andata e ritorno
     assert choose(None, None, SAME, 2, False, {}, True)["kind"] is None
+
+
+def test_giro_chiuso_dai_numeri_della_locandina():
+    line = [[11.0, 46.0], [11.01, 46.0]]  # arrivo a circa 770 m dalla partenza
+    computed = {"distance_km": 13.0}
+    giro = {"ascent_m": 980, "descent_m": 980, "distance_km": 13.4}
+    assert closed_by_numbers(giro, computed, line)
+    assert not closed_by_numbers({**giro, "descent_m": 1200}, computed, line)
+    assert not closed_by_numbers({**giro, "distance_km": 20}, computed, line)
+    far = [[11.0, 46.0], [11.05, 46.0]]
+    assert not closed_by_numbers(giro, computed, far)

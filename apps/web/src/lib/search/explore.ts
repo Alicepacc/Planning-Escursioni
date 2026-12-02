@@ -45,6 +45,8 @@ export interface ExploreItem {
 	r?: number;
 	/** percorso proposto dalle mete dei libretti, calcolato da Cordata (ADR 0017) */
 	pp?: boolean;
+	/** giro in due giorni con una notte in rifugio (ADR 0018) */
+	gg?: number;
 	/** forma semplificata della traccia per le miniature (lon, lat) */
 	ln?: number[][];
 	/** deduplica (§7.5): altre proposte dello stesso itinerario; membro non canonico */

@@ -331,19 +331,30 @@ LOOP_MAX_POOR_KM = 0.3
 LOOP_MAX_INFORMAL_KM = 0.3
 LOOP_EXTRA = 1.4  # l'anello può durare fino al 40% in più della stessa via (almeno un'ora)
 CLOSE_MAX_KM = 3.0  # chiusura: il tratto che manca a un giro quasi chiuso
+# nella chiusura, breve, basta metà su sentieri segnati: il resto è un sentiero o una forestale
+# (l'asfalto e gli altri controlli restano)
+CLOSE_MIN_MARKED = 0.5
+# ed è un pezzo mancante: al massimo metà dell'andata (altrimenti è la stessa via)
+CLOSE_MAX_SHARE = 0.5
 DECLARED_KM_TOL = 0.15
 DECLARED_MIN_TOL = 0.25
 DECLARED_UP_TOL = 0.25
 
 
-def path_problems(cand: dict[str, Any], cap: int, ferrata_ok: bool, retrace: bool = True) -> list:
+def path_problems(
+    cand: dict[str, Any],
+    cap: int,
+    ferrata_ok: bool,
+    retrace: bool = True,
+    min_marked: float = LOOP_MIN_MARKED,
+) -> list:
     """Perché un ritorno sui sentieri non va: lista vuota se va bene."""
     km, flags = cand["km"], cand.get("flags") or {}
     total = max(km.get("totale", 0.0), 0.01)
     out = []
     if retrace and cand["retrace"] > LOOP_MAX_RETRACE:
         out.append(f"ricalca l'andata per il {cand['retrace']:.0%}")
-    if km.get("segnato", 0.0) / total < LOOP_MIN_MARKED:
+    if km.get("segnato", 0.0) / total < min_marked:
         out.append(f"solo il {km.get('segnato', 0.0) / total:.0%} su sentieri segnati")
     paved = km.get("asfalto", 0.0)
     if paved > LOOP_MAX_PAVED_KM or paved / total > LOOP_MAX_PAVED_SHARE:
@@ -390,6 +401,20 @@ def matches_declared(total: dict[str, Any], declared: dict[str, Any]) -> bool | 
     return all(checks) if checks else None
 
 
+def closed_by_numbers(declared: dict[str, Any], computed: dict[str, Any], line: list) -> bool:
+    """La locandina descrive un giro chiuso anche senza dirlo: salita e discesa uguali e
+    lunghezza come quella della traccia, che finisce a meno di 2 km dalla partenza."""
+    up, down, km = (declared.get(k) for k in ("ascent_m", "descent_m", "distance_km"))
+    return bool(
+        up
+        and down
+        and km
+        and abs(up - down) <= 0.05 * up
+        and abs(computed["distance_km"] - km) <= DECLARED_KM_TOL * km
+        and haversine_m(line[0][:2], line[-1][:2]) <= 2000
+    )
+
+
 def _hours(minutes: float) -> str:
     return f"{minutes / 60:.1f}".replace(".", ",") + " ore"
 
@@ -408,11 +433,13 @@ def choose(
     giro sta in una giornata; altrimenti resta una traversata. Se la locandina descrive un giro,
     l'anello deve tornare anche con i suoi numeri e la stessa via non vale."""
     same_min = same["total"]["cai_forward_min"]
+    outbound_km = same["total"]["distance_km"] / 2
     reasons: list[str] = []
     if (
         close
         and close["km"].get("totale", 99) <= CLOSE_MAX_KM
-        and not path_problems(close, cap, ferrata_ok, retrace=False)
+        and close["km"].get("totale", 99) <= CLOSE_MAX_SHARE * outbound_km
+        and not path_problems(close, cap, ferrata_ok, retrace=False, min_marked=CLOSE_MIN_MARKED)
         and matches_declared(close["total"], declared)
     ):
         return {"kind": "anello", "chiusura": True, "scartati": []}
@@ -441,6 +468,90 @@ def choose(
     else:
         reasons.append(f"stessa via di {_hours(same_min)}")
     return {"kind": None, "chiusura": False, "scartati": reasons}
+
+
+# ------------------------------------------------------------------ notte in rifugio
+
+LONG_DAY_MIN = 420  # oltre 7 ore di cammino (soste escluse) in giornata è molto lungo
+HUT_NEAR_M = 150.0  # il rifugio è sul percorso
+HUT_MIN_DAY_MIN = 90  # niente notte a meno di un'ora e mezza dalla partenza o dall'arrivo
+
+HUTS_SQL = """
+WITH route AS (SELECT ST_SetSRID(ST_GeomFromText(%s), 4326) AS g)
+SELECT coalesce(h.name_it, h.name), h.ele, ST_X(h.geom), ST_Y(h.geom)
+FROM route JOIN gazetteer h ON h.geom && ST_Expand(route.g, 0.003)
+     AND ST_DWithin(h.geom::geography, route.g::geography, %s)
+WHERE h.kind = 'rifugio' AND coalesce(h.name_it, h.name) IS NOT NULL
+"""
+
+
+def overnight(conn: Any, points: Sequence[Sequence[float]]) -> dict[str, Any] | None:
+    """Il rifugio sul percorso che divide meglio il giro in due giorni. `points` è il profilo
+    [metri, quota, lon, lat, minuti cumulati]; un rifugio può essere toccato due volte (andata e
+    ritorno per la stessa via): conta ogni passaggio."""
+    if len(points) < 2:
+        return None
+    total = points[-1][4]
+    best = None
+    for name, ele, lon, lat in conn.execute(HUTS_SQL, (_wkt([p[2:4] for p in points]), HUT_NEAR_M)):
+        dist = [haversine_m((p[2], p[3]), (lon, lat)) for p in points]
+        near = [i for i, d in enumerate(dist) if d <= HUT_NEAR_M]
+        runs: list[list[int]] = []
+        for i in near:
+            if runs and i == runs[-1][-1] + 1:
+                runs[-1].append(i)
+            else:
+                runs.append([i])
+        for run in runs:
+            i = min(run, key=lambda k: dist[k])
+            day1, day2 = points[i][4], total - points[i][4]
+            if min(day1, day2) < HUT_MIN_DAY_MIN:
+                continue
+            worst = max(day1, day2)
+            if best is None or worst < best["_worst"]:
+                best = {
+                    "name": name,
+                    "ele_m": round(ele) if ele else None,
+                    "lon": round(lon, 5),
+                    "lat": round(lat, 5),
+                    "dist_km": round(points[i][0] / 1000, 2),
+                    "giorno1_min": round(day1),
+                    "giorno2_min": round(day2),
+                    "_worst": worst,
+                }
+    if best:
+        best.pop("_worst")
+    return best
+
+
+def two_day_choice(
+    conn: Any,
+    line: list,
+    loop: dict[str, Any] | None,
+    loop_ok: bool,
+    allow_same: bool,
+    points_of: Any,
+) -> dict[str, Any] | None:
+    """Se in giornata nessun ritorno va: un giro in due giorni con una notte in rifugio, se c'è
+    un rifugio sul percorso e ogni giorno sta in 8 ore. Prima l'anello (se i suoi sentieri vanno
+    e non è troppo più lungo della stessa via), poi la stessa via."""
+    found: dict[str, dict[str, Any]] = {}
+    options = []
+    if loop and loop_ok:
+        options.append(("anello", line + loop["coords"][1:]))
+    if allow_same:
+        options.append(("stessa_via", line + line[-2::-1]))
+    for kind, coords in options:
+        points = points_of(coords)
+        hut = overnight(conn, points)
+        if hut and max(hut["giorno1_min"], hut["giorno2_min"]) <= MAX_DAY_MIN:
+            found[kind] = {"kind": kind, "rifugio": hut, "total_min": points[-1][4]}
+    if "anello" in found and "stessa_via" in found:
+        same_min = found["stessa_via"]["total_min"]
+        if found["anello"]["total_min"] <= max(LOOP_EXTRA * same_min, same_min + 60):
+            return found["anello"]
+        return found["stessa_via"]
+    return found.get("anello") or found.get("stessa_via")
 
 
 # ------------------------------------------------------------------ documento
@@ -522,7 +633,8 @@ def _summary_km(km: dict[str, Any]) -> dict[str, float]:
 
 def add_return(doc: dict[str, Any], conn: Any, dem: Any, cache: Path) -> str | None:
     """ADR 0018: a una traversata si aggiunge il ritorno alla partenza (anello o stessa via) e
-    la scheda descrive il giro intero; se nessun ritorno va, resta una traversata con i motivi.
+    la scheda descrive il giro intero; se in giornata è troppo lungo, in due giorni con una notte
+    in un rifugio sul percorso; se nessun ritorno va, resta una traversata con i motivi.
     Restituisce il tipo di ritorno, «traversata» o None (non è una traversata)."""
     from ..geo.profile import compute_profile
     from .documents import (
@@ -546,7 +658,11 @@ def add_return(doc: dict[str, Any], conn: Any, dem: Any, cache: Path) -> str | N
     difficulty = (doc.get("difficulty") or {}).get("cai")
     # la locandina descrive un giro: il tipo o il titolo («Giro della Croda da Lago»)
     title = doc.get("source_title") or doc.get("title") or ""
-    poster_loop = poster_type == "anello" or bool(re.match(r"(?i)(giro|anello)\b", title))
+    poster_loop = (
+        poster_type == "anello"
+        or bool(re.match(r"(?i)(giro|anello)\b", title))
+        or closed_by_numbers(doc.get("declared") or {}, doc["computed"], line)
+    )
     found = cached_candidates(conn, doc["id"], line, difficulty, cache)
     if found is None:
         return None
@@ -583,6 +699,20 @@ def add_return(doc: dict[str, Any], conn: Any, dem: Any, cache: Path) -> str | N
         "outbound": outbound,
         "scartati": choice["scartati"],
     }
+    two_days = None
+    if choice["kind"] is None and not poster_loop:
+        loop = found.get("anello")
+        two_days = two_day_choice(
+            conn,
+            line,
+            loop,
+            bool(loop) and not path_problems(loop, found["cap"], difficulty == "EEA"),
+            True,
+            lambda coords: profile_payload(compute_profile(coords, dem, DEFAULT_PARAMS))["points"],
+        )
+        if two_days:
+            choice = {"kind": two_days["kind"], "chiusura": False, "scartati": choice["scartati"]}
+            info["kind"] = two_days["kind"]
     if choice["kind"] is None:
         # se la locandina dice anello il tipo resta il suo: la scheda avvisa che la traccia
         # non chiude il giro
@@ -638,12 +768,45 @@ def add_return(doc: dict[str, Any], conn: Any, dem: Any, cache: Path) -> str | N
                 "ritorno": True,
             }
         )
+    # giro lungo: in giornata è molto lungo, si può dormire in un rifugio sul percorso; se in
+    # giornata non sta, il giro è in due giorni
+    info["due_giorni"] = bool(two_days)
+    info["lungo"] = doc["computed"]["cai_forward_min"] > LONG_DAY_MIN
+    if info["lungo"]:
+        hut = overnight(conn, doc["profile"]["points"])
+        if hut and max(hut["giorno1_min"], hut["giorno2_min"]) <= MAX_DAY_MIN:
+            info["rifugio"] = hut
+            if two_days and stages:
+                night = {
+                    "name": hut["name"],
+                    "declared_ele_m": None,
+                    "ele_m": hut["ele_m"] or 0,
+                    "dist_km": hut["dist_km"],
+                    "cai_min": hut["giorno1_min"],
+                    "offset_m": 0,
+                    "notte": True,
+                }
+                # il rifugio è già una tappa (a meno di 300 m): si segna quella
+                same = [st for st in stages if abs(st["dist_km"] - hut["dist_km"]) <= 0.3]
+                if same:
+                    same[0]["notte"] = True
+                else:
+                    at = next(
+                        (k for k, st in enumerate(stages) if st["dist_km"] > hut["dist_km"]),
+                        None,
+                    )
+                    stages.insert(len(stages) if at is None else at, night)
     km = round(doc["computed"]["distance_km"])
     up = round(doc["computed"]["ascent_m"])
     how = "ad anello" if choice["kind"] == "anello" else "per la stessa via"
+    when = (
+        f", in due giorni con una notte al {info['rifugio']['name']}"
+        if two_days and info.get("rifugio")
+        else ""
+    )
     doc["summary"] = (
-        f"{doc.get('summary') or ''} Con il ritorno {how}, calcolato da Cordata: circa {km} km "
-        f"e {up} m di salita in tutto."
+        f"{doc.get('summary') or ''} Con il ritorno {how}{when}, calcolato da Cordata: circa "
+        f"{km} km e {up} m di salita in tutto."
     ).strip()
     doc["return"] = info
-    return choice["kind"]
+    return f"{choice['kind']}_due_giorni" if two_days else choice["kind"]

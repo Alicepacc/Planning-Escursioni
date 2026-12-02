@@ -287,6 +287,8 @@ def _itinerary_items(folder: Path, kind: str) -> list[dict[str, Any]]:
                 "ok": verified and not doc.get("proposed"),
                 **({"r": doc["reliability"]} if doc.get("reliability") is not None else {}),
                 **({"pp": True} if doc.get("proposed") else {}),
+                # ADR 0018: giro in due giorni con una notte in rifugio
+                **({"gg": 2} if (doc.get("return") or {}).get("due_giorni") else {}),
                 **({} if doc["line"] else {"nt": True}),
                 # deduplica (§7.5): altre proposte dello stesso itinerario, membri nascosti
                 **({"alt": len(doc["proposals"]) - 1} if doc.get("proposals") else {}),

@@ -54,7 +54,8 @@
 			<DiffPill code={item.d} />
 			{#if item.km}<span><Icon name="distanza" size={14} />{formatKm(item.km)}</span>{/if}
 			{#if item.up}<span><Icon name="salita" size={14} />{formatMeters(item.up)}</span>{/if}
-			{#if item.min}<span><Icon name="tempo" size={14} />{formatDuration(item.min)}</span>{/if}
+			{#if item.gg}<span><Icon name="tempo" size={14} />{item.gg} giorni</span>
+			{:else if item.min}<span><Icon name="tempo" size={14} />{formatDuration(item.min)}</span>{/if}
 		</span>
 		<span class="stats foot">
 			{#if item.pp}

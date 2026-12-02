@@ -83,6 +83,8 @@ export interface Stage {
 	osm?: string;
 	/** arrivo del ritorno aggiunto da Cordata: di nuovo alla partenza (ADR 0018) */
 	ritorno?: boolean;
+	/** rifugio dove si dorme nel giro in due giorni (ADR 0018) */
+	notte?: boolean;
 }
 
 /** Sentiero del ritorno ad anello, dalle vie OSM percorse (ADR 0018). */
@@ -131,6 +133,20 @@ export interface ReturnInfo {
 		strada_trafficata?: number;
 	};
 	sac_max?: string;
+	/** in giornata è troppo lungo: due giorni con una notte in `rifugio` */
+	due_giorni?: boolean;
+	/** oltre 7 ore di cammino: in giornata è molto lungo */
+	lungo?: boolean;
+	/** rifugio sul percorso che divide meglio il giro in due giorni */
+	rifugio?: {
+		name: string;
+		ele_m: number | null;
+		lon: number;
+		lat: number;
+		dist_km: number;
+		giorno1_min: number;
+		giorno2_min: number;
+	};
 	/** indice di `line` e metri del profilo da cui comincia il ritorno */
 	from_index?: number;
 	from_m?: number;

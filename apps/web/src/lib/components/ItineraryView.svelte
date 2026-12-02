@@ -111,6 +111,13 @@
 				: stageMarkers
 	);
 
+	// «al Rifugio Fanes», «alla Capanna Cervino», «all'Ütia de Gran Fanes»
+	function al(name: string): string {
+		if (/^(capanna|baita|malga|casera|locanda|stua|cabina)\b/i.test(name)) return 'alla ';
+		if (/^[aeiouàèéìòùü]/i.test(name)) return "all'";
+		return 'al ';
+	}
+
 	// l'ultimo punto è di nuovo la partenza (stesso nome o a meno di 200 m circa)
 	function closesAtStart(m: { name: string; lon: number; lat: number }[]): boolean {
 		if (m.length < 2) return false;
@@ -509,6 +516,9 @@
 	<h1>{doc.title}</h1>
 	<div class="tags">
 		<DiffPill code={doc.difficulty.cai ?? doc.difficulty.raw} label />
+		{#if ret?.due_giorni}
+			<span class="proposto">2 giorni · notte in rifugio</span>
+		{/if}
 		{#if doc.proposed}
 			<span class="proposto">Percorso proposto · {doc.reliability}%</span>
 		{:else}
@@ -521,7 +531,9 @@
 			? 'dichiarato dalla sezione'
 			: verified || withReturn
 				? withReturn
-					? 'giro intero, calcolato, senza soste'
+					? ret?.due_giorni
+						? 'in due giorni, calcolato, senza soste'
+						: 'giro intero, calcolato, senza soste'
 					: 'calcolato, senza soste'
 				: 'non dichiarato'}
 		difficulty={doc.difficulty.cai ?? doc.difficulty.raw}
@@ -591,6 +603,30 @@
 					<p class="nota">Niente anello: {ret.scartati.join('; ')}.</p>
 				{/if}
 			{/if}
+			{#if ret.due_giorni && ret.rifugio}
+				<p class="lungo">
+					<strong>In due giorni.</strong> In giornata il giro è troppo lungo ({formatDuration(
+						c.cai_forward_min
+					)} di cammino, soste escluse): si dorme {al(ret.rifugio.name)}<strong
+						>{ret.rifugio.name}</strong
+					>{ret.rifugio.ele_m ? ` (${formatMeters(ret.rifugio.ele_m)})` : ''}, dopo {formatDuration(
+						ret.rifugio.giorno1_min
+					)} di cammino; il secondo giorno {formatDuration(ret.rifugio.giorno2_min)}. Verifica che
+					il rifugio sia aperto e prenota.
+				</p>
+			{:else if ret.lungo}
+				<p class="lungo">
+					<strong>In giornata è molto lungo:</strong>
+					{formatDuration(c.cai_forward_min)} di cammino senza soste, quasi {formatDuration(
+						c.cai_forward_min * 1.2
+					)} con le soste.{#if ret.rifugio}
+						&nbsp;Si può dividere in due giorni dormendo {al(ret.rifugio.name)}<strong
+							>{ret.rifugio.name}</strong
+						>: {formatDuration(ret.rifugio.giorno1_min)} il primo giorno, {formatDuration(
+							ret.rifugio.giorno2_min
+						)} il secondo (verifica che sia aperto e prenota).{/if}
+				</p>
+			{/if}
 			{#if ret.kind === 'anello' && ret.trails?.length}
 				<ul class="sentieri">
 					{#each ret.trails as t, i (i)}
@@ -658,7 +694,13 @@
 				{#each doc.stages as s, i (i)}
 					<li>
 						<span class="n">{i + 1}</span>
-						<span class="nome">{s.ritorno ? `Ritorno a ${s.name}` : s.name}</span>
+						<span class="nome"
+							>{s.ritorno
+								? `Ritorno a ${s.name}`
+								: s.notte
+									? `Notte ${al(s.name)}${s.name}`
+									: s.name}</span
+						>
 						<span class="dati"
 							>{formatMeters(s.ele_m)} · km {s.dist_km.toFixed(1).replace('.', ',')} · {formatDuration(
 								s.cai_min
@@ -1284,6 +1326,11 @@
 		gap: 0.5rem;
 		align-items: center;
 		min-height: 44px;
+	}
+	.lungo {
+		padding: 0.6rem 0.75rem;
+		border-radius: 10px;
+		background: color-mix(in srgb, var(--rust) 10%, var(--surface));
 	}
 	.catasto {
 		color: var(--muted);
